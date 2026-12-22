@@ -70,12 +70,18 @@ final class RecordingEntry {
     private let takeOverWalk: @MainActor () async -> WalkTakeover
     private let unclaimedSeed: @MainActor () -> RecordingSeed?
     private let letGoOfUnclaimedWalk: @MainActor () -> Void
+    private let settleRecovery: @MainActor () async -> Void
     private let openRequests: HikeOpenRequests
 
     /// Whether the store refused the End that ``endWalkAndRecord()`` asked
     /// for. The map's alert reads and clears it — see ``MapScreenAlerts``.
     /// ``recordInsteadOfWalk()`` has its question asked again instead.
     var walkEndRefused = false
+
+    /// The trail whose walk ``requestFromHomeScreen()`` would have to end
+    /// before recording, while the hiker is asked — see
+    /// ``SwiftUICore/View/quickActionWalkAlert(_:from:entry:)``.
+    var walkAskedAbout: String?
 
     /// - Parameters:
     ///   - isLive: whether a recording is under way. Read inside the map's
@@ -95,6 +101,9 @@ final class RecordingEntry {
     ///     ``HikeRecorder/unclaimedSeed``.
     ///   - letGoOfUnclaimedWalk: lets go of that, for a recording screen that
     ///     is up for something else.
+    ///   - settleRecovery: waits until `isLive` answers about the hiker's
+    ///     recording rather than about the launch — see
+    ///     ``HikeRecorder/settleAutomaticRecovery()``.
     ///   - openRequests: where the request for the screen is sent.
     init(
         isLive: @escaping @MainActor () -> Bool,
@@ -104,6 +113,7 @@ final class RecordingEntry {
         takeOverWalk: @escaping @MainActor () async -> WalkTakeover = { .ended(carrying: nil) },
         unclaimedSeed: @escaping @MainActor () -> RecordingSeed? = { nil },
         letGoOfUnclaimedWalk: @escaping @MainActor () -> Void = { /* nothing kept */ },
+        settleRecovery: @escaping @MainActor () async -> Void = { /* nothing to recover */ },
         openRequests: HikeOpenRequests
     ) {
         self.isLive = isLive
@@ -113,6 +123,7 @@ final class RecordingEntry {
         self.takeOverWalk = takeOverWalk
         self.unclaimedSeed = unclaimedSeed
         self.letGoOfUnclaimedWalk = letGoOfUnclaimedWalk
+        self.settleRecovery = settleRecovery
         self.openRequests = openRequests
     }
 
@@ -149,6 +160,7 @@ final class RecordingEntry {
             },
             unclaimedSeed: { [weak recorder] in recorder?.unclaimedSeed },
             letGoOfUnclaimedWalk: { [weak recorder] in recorder?.letGoOfUnclaimedWalk() },
+            settleRecovery: { [weak recorder] in await recorder?.settleAutomaticRecovery() },
             openRequests: openRequests
         )
     }
@@ -176,6 +188,20 @@ final class RecordingEntry {
         Task {
             if !isLive() { await start(nil) }
             openRequests.openRecording()
+        }
+    }
+
+    /// The Home Screen's *Record a Hike*: the map's record button, pressed
+    /// from outside the app.
+    ///
+    /// It can be what launched the app, so a recording the launch is
+    /// recovering is waited for: until then it reads as live, and a hiker
+    /// with nothing to recover would be shown a recording that never began.
+    func requestFromHomeScreen() {
+        Task {
+            await settleRecovery()
+            walkAskedAbout = walkToEnd
+            requestRecording()
         }
     }
 

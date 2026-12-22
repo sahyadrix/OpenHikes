@@ -19,6 +19,9 @@ struct OpenHikesView: View {
     /// limit.
     @Environment(OpenHikesModel.self) var appModel
     @Environment(\.modelContext) var modelContext
+    /// Holds the Home Screen quick actions this scene is handed. Absent where
+    /// UIKit connected no scene of the app's: a preview, or a view a suite hosts.
+    @Environment(HomeScreenSceneDelegate.self) private var sceneDelegate: HomeScreenSceneDelegate?
 
     @State private var highlight = RouteHighlight()
     /// The stretches of the drawn route a finished walk covered, observed
@@ -637,13 +640,15 @@ private extension OpenHikesView {
                 appModel.trailMaker.openRequests(into: requests, as: .maker),
                 photoCapture.placeRequests(into: requests, as: .place),
                 appModel.activityEndings.events(into: requests) { .ending($0) },
-            ]
+                sceneDelegate?.quickActions.actions(into: requests) { .quickAction($0) },
+            ].compactMap(\.self)
         } handle: { request in
             switch request {
             case .hike(let url): openInboundURL(url)
             case .maker: openMaker()
             case .place: openPlaceAdder()
             case .ending(let ending): end(ending)
+            case .quickAction(.recordHike): appModel.recordingEntry.requestFromHomeScreen()
             }
         }
     }

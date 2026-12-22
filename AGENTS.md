@@ -915,8 +915,9 @@ is promoted, and stamps the version at build time: the tags, not
   alert lives in `MapScreenAlerts`, and `MapScreenAlertUITests` checks them,
   except those attached beside them on the same contents: the trail maker's
   missed-photo alert, which carries an object rather than a binding, and the
-  refused location button's, a walk's off-trail question and the Stop and
-  End questions, which go with the map controls' (below).
+  refused location button's, a walk's off-trail question, the Stop and End
+  questions and the Home Screen quick action's, which go with the map
+  controls' (below).
 - **What a map control opens goes through `MapControlModals`.** A place card
   leaves the map live behind it while the map sheet is already presenting the
   card, so the card presents those modals over itself while it is up
@@ -1271,9 +1272,10 @@ for one download, any of their states or provinces, from *Offline Maps*.
     `"extractionState" : "manual"` wherever the target does not use the same
     words itself.
   - **Two catalogs have no sync:** the permission prompts in
-    `InfoPlist.xcstrings` (the app's and the watch's) and the Siri phrases in
-    `OpenHikes/AppShortcuts.xcstrings`. An edited purpose string or phrase
-    means editing its catalog in every language by hand.
+    `InfoPlist.xcstrings` (the app's and the watch's), with the Home Screen
+    quick action's title beside them, and the Siri phrases in
+    `OpenHikes/AppShortcuts.xcstrings`. An edited purpose string, title or
+    phrase means editing its catalog in every language by hand.
   - A new language joins `StringCatalogTests.translations`, `knownRegions` in
     the project (which `Scripts/check-archive.sh` reads), and
     `MapPurchaseLinks.PageLanguage`, whose pages go up on openhikes.app

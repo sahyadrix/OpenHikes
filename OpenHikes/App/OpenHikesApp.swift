@@ -13,6 +13,8 @@ import SwiftUI
 @main
 struct OpenHikesApp: App {
     @Environment(\.scenePhase) private var scenePhase
+    /// For the Home Screen's quick actions alone — see ``AppDelegate``.
+    @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
 
     @State private var model: OpenHikesModel
 

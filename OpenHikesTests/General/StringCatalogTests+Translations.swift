@@ -167,7 +167,7 @@ extension StringCatalogTests {
     }
 
     @Test(
-        "every permission prompt is translated, for the English its Info.plist has",
+        "every permission prompt and quick action is translated, for the English its Info.plist has",
         arguments: ["OpenHikes", "OpenHikesWatch"], Self.translations
     )
     func permissionPromptsAreTranslated(folder: String, language: String) throws {
@@ -180,6 +180,11 @@ extension StringCatalogTests {
         let purposes = info["NSLocationTemporaryUsageDescriptionDictionary"] as? [String: String] ?? [:]
         prompts.merge(purposes) { prompt, _ in prompt }
         try #require(!prompts.isEmpty, "no purpose strings read out of \(folder)/Info.plist")
+        // A Home Screen quick action's title is looked up there by its English.
+        for item in info["UIApplicationShortcutItems"] as? [[String: Any]] ?? [] {
+            let title = try #require(item["UIApplicationShortcutItemTitle"] as? String)
+            prompts[title] = title
+        }
         let strings = try Self.catalog(in: folder, table: "InfoPlist")
         for (key, english) in prompts {
             let entry = strings[key] as? [String: Any] ?? [:]

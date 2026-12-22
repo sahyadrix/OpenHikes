@@ -22,7 +22,7 @@ There is no OpenHikes account and no server holding your hikes: they live on the
 - **Photos** taken on a walk or picked from the library, pinned to where on the trail they were taken.
 - **Weather** from WeatherKit: now, the next twelve hours and the week ahead.
 - **Widgets and Live Activity**: the trail, or the recording in progress, as a map or as its figures on the Home Screen, and on the Lock Screen and in the Dynamic Island.
-- **Siri and Shortcuts** start, pause, resume and stop a recording, and a Control Center toggle starts and stops one.
+- **Siri and Shortcuts** start, pause, resume and stop a recording, and a Control Center toggle starts and stops one. A long press on the app's icon offers *Record a Hike*.
 - **Apple Watch**: follow a trail from the wrist, drive the phone's recording, or record on the watch alone.
 - **iCloud sync** across your devices, through your private CloudKit database. Photo files and saved map tiles stay on the device that made them.
 - **Health**: a finished hike can be saved as a workout, behind a switch that starts off.

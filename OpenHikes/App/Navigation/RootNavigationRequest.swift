@@ -4,7 +4,8 @@
 //
 //  What asks the root view to navigate from outside the view tree, read in
 //  one loop: an intent or the record button asking for a hike, the maker's
-//  pill, the camera pill's *Add Place*, and the end of a recording or a walk.
+//  pill, the camera pill's *Add Place*, the end of a recording or a walk, and
+//  a quick action on the Home Screen.
 //
 //  Each comes from an ``EventFeed`` of its own, and each used to have a task
 //  of its own on the root view, four tasks with one lifetime writing the
@@ -45,6 +46,9 @@ nonisolated enum RootNavigationRequest: Equatable, Sendable {
     case maker
     /// Open *Add Place* for the photograph being taken.
     case place
+    /// Do what was chosen on the app's icon. Here because its answer is asked
+    /// for down another of these feeds, which has to have its reader by then.
+    case quickAction(HomeScreenQuickAction)
 }
 
 extension RootNavigationRequest {

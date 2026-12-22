@@ -80,6 +80,17 @@
 		<key>UISceneConfigurations</key>
 		<dict/>
 	</dict>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>record.circle</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Record a Hike</string>
+			<key>UIApplicationShortcutItemType</key>
+			<string>tappium.com.OpenHikes.record-hike</string>
+		</dict>
+	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>

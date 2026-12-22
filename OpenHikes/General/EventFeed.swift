@@ -102,9 +102,10 @@ nonisolated final class EventFeed<Element: Sendable>: Sendable {
     /// How many readers ``events(bufferingPolicy:)`` and
     /// ``events(into:as:)`` have taken on that have not left.
     ///
-    /// **Test seam.** A stream ends when its reader's task is cancelled or
-    /// the stream is let go, and takes itself out then, so a suite can see a
-    /// read really end without waiting out a duration.
+    /// ``HomeScreenQuickActions`` keeps what it is sent while there is none.
+    /// And a stream ends when its reader's task is cancelled or the stream is
+    /// let go, and takes itself out then, so a suite can see a read really
+    /// end without waiting out a duration.
     var readerCount: Int {
         readers.withLock { readers in readers.count }
     }

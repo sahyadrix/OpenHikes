@@ -152,6 +152,59 @@ struct RecordingEntryTests {
         #expect(entry.walkEndRefused)
     }
 
+    @Test("the Home Screen's Record a Hike waits for the launch's recovery before it asks what is recording")
+    func homeScreenWaitsForRecovery() async {
+        let requests = HikeOpenRequests()
+        let sent = FeedReader(requests.links())
+        // As a cold launch reads: live while it looks for a recording to
+        // recover, and then not, because there was none.
+        var isRecovering = true
+        var starts = 0
+        let entry = RecordingEntry(
+            isLive: { isRecovering },
+            start: { _ in starts += 1 },
+            settleRecovery: { isRecovering = false },
+            openRequests: requests
+        )
+
+        entry.requestFromHomeScreen()
+        await settleDelegateHop(until: "the screen to be asked for") { sent.received.count == 1 }
+
+        #expect(starts == 1)
+        #expect(sent.received.last == TrailWidgetDeepLink.recordingURL())
+        #expect(entry.walkAskedAbout == nil)
+    }
+
+    @Test("the Home Screen's Record a Hike asks about a walk under way, and starts nothing beside it")
+    func homeScreenAsksAboutAWalk() async {
+        let requests = HikeOpenRequests()
+        let sent = FeedReader(requests.links())
+        var walking: String? = "Ridge Loop"
+        var starts = 0
+        let entry = RecordingEntry(
+            isLive: { false },
+            start: { _ in starts += 1 },
+            walkUnderWay: { walking },
+            endWalk: {
+                walking = nil
+                return true
+            },
+            openRequests: requests
+        )
+
+        entry.requestFromHomeScreen()
+        await settleDelegateHop(until: "the walk to be asked about") { entry.walkAskedAbout != nil }
+
+        #expect(entry.walkAskedAbout == "Ridge Loop")
+        #expect(starts == 0)
+
+        entry.endWalkAndRecord()
+        await settleDelegateHop(until: "the screen to be asked for") { sent.received.count == 1 }
+
+        #expect(starts == 1)
+        #expect(sent.received.count == 1, "asking opened nothing")
+    }
+
     @Test("recording instead of a walk ends it, then starts the recording with what the walk covered")
     func recordInsteadCarriesTheWalk() async {
         let requests = HikeOpenRequests()

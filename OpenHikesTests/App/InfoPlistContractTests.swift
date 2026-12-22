@@ -174,6 +174,26 @@ struct InfoPlistContractTests {
         )
     }
 
+    /// Matched by type alone, and a type the app does not know only opens it:
+    /// the hiker taps *Record a Hike*, and nothing is recording. Nor does a
+    /// symbol the system lacks say so; it draws nothing.
+    @Test("every Home Screen quick action is one the app answers, with a title and a symbol")
+    func quickActionsAreAnswered() throws {
+        let items = try #require(
+            Bundle.main.object(forInfoDictionaryKey: "UIApplicationShortcutItems") as? [[String: Any]],
+            "UIApplicationShortcutItems is missing from the built bundle"
+        )
+        #expect(
+            items.map { $0["UIApplicationShortcutItemType"] as? String }
+                == HomeScreenQuickAction.allCases.map(\.rawValue)
+        )
+        for item in items {
+            #expect((item["UIApplicationShortcutItemTitle"] as? String)?.isEmpty == false)
+            let symbol = try #require(item["UIApplicationShortcutItemIconSymbolName"] as? String)
+            #expect(UIImage(systemName: symbol) != nil, "there is no symbol named \(symbol)")
+        }
+    }
+
     /// Deliberately *absent*, and worth pinning as an absence: the app updates
     /// on a twenty-second throttle of its own, so asking for the
     /// frequent-update allowance would be claiming a budget it does not use.

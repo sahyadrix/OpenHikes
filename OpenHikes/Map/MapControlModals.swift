@@ -147,7 +147,8 @@ extension View {
 
 private extension View {
     /// What the map's controls open, attached to `presenter`, with the walk's
-    /// off-trail question and the questions a Stop and an End ask.
+    /// off-trail question, the questions a Stop and an End ask, and the Home
+    /// Screen quick action's.
     func presentingMapControls(
         _ modals: MapControlModals,
         from presenter: MapControlModals.Presenter,
@@ -166,6 +167,7 @@ private extension View {
             .offTrailQuestionAlert(modals, from: presenter, model: model)
             .recordingStopAlerts(modals, from: presenter, question: model.recordingStop)
             .walkEndAlerts(modals, from: presenter, question: model.walkEnd)
+            .quickActionWalkAlert(modals, from: presenter, entry: model.recordingEntry)
     }
 }
 
