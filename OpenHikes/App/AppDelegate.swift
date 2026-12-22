@@ -49,4 +49,22 @@ final class HomeScreenSceneDelegate: NSObject, UIWindowSceneDelegate {
     ) {
         completionHandler(quickActions.send(type: shortcutItem.type))
     }
+
+    #if DEBUG
+    @ObservationIgnored private var hasBeenInBackground = false
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        hasBeenInBackground = true
+    }
+
+    /// See ``AppLaunchEnvironment/returnsByQuickAction``.
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        guard AppLaunchEnvironment.returnsByQuickAction, hasBeenInBackground,
+              let windowScene = scene as? UIWindowScene
+        else { return }
+        let type = HomeScreenQuickAction.recordHike.rawValue
+        let item = UIApplicationShortcutItem(type: type, localizedTitle: type)
+        self.windowScene(windowScene, performActionFor: item) { _ in /* no-op */ }
+    }
+    #endif
 }

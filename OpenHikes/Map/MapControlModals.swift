@@ -41,6 +41,10 @@
 //  pushed onto the map sheet, and a push under a card lands behind it. So
 //  over a card, the card closes first, and the list opens once it has gone.
 //
+//  The Home Screen's quick action finds whatever was open when the app was
+//  left, and its screen is a push too. So everything over the map sheet
+//  closes first — see ``MapControlModals/clearMap(then:)``.
+//
 
 import SwiftUI
 
@@ -103,6 +107,38 @@ final class MapControlModals {
         isClosingCard = true
     }
 
+    /// How many screens that close for ``clearMap(then:)`` are up.
+    @ObservationIgnored private var coversInFront = 0
+    @ObservationIgnored private var whenClear: (() -> Void)?
+    /// Whether those screens are to close.
+    private(set) var isClearingMap = false
+
+    func coverDidAppear() {
+        coversInFront += 1
+    }
+
+    /// Never below none, as ``cardDidDisappear()``.
+    func coverDidDisappear() {
+        coversInFront = max(0, coversInFront - 1)
+        guard isClearingMap, coversInFront == 0 else { return }
+        isClearingMap = false
+        let act = whenClear
+        whenClear = nil
+        act?()
+    }
+
+    /// Closes what lies over the map sheet and runs `act` once it has gone,
+    /// or at once with nothing there. A push made before that lands behind
+    /// what is closing, and an alert raised before it takes its place.
+    func clearMap(then act: @escaping () -> Void) {
+        guard coversInFront > 0 else {
+            act()
+            return
+        }
+        whenClear = act
+        isClearingMap = true
+    }
+
     /// Whether `presenter` is the one to put up what a map control opens:
     /// the card while there is one, and the map sheet otherwise.
     func isPresenter(_ presenter: Presenter) -> Bool {
@@ -142,6 +178,12 @@ extension View {
     /// ``MapControlModals``.
     func presentsMapControlsOverCard() -> some View {
         modifier(MapControlsOverCard())
+    }
+
+    /// For a screen presented over the map sheet: closes it for
+    /// ``MapControlModals/clearMap(then:)``.
+    func closesToClearTheMap() -> some View {
+        modifier(ClosesToClearTheMap())
     }
 }
 
@@ -184,6 +226,22 @@ private struct MapControlsOverCard: ViewModifier {
                 .onDisappear(perform: modals.cardDidDisappear)
                 .presentingMapControls(modals, from: .card, model: appModel)
                 .dismiss(when: modals.isClosingCard)
+                .closesToClearTheMap()
+        } else {
+            content
+        }
+    }
+}
+
+private struct ClosesToClearTheMap: ViewModifier {
+    @Environment(MapControlModals.self) private var modals: MapControlModals?
+
+    func body(content: Content) -> some View {
+        if let modals {
+            content
+                .onAppear(perform: modals.coverDidAppear)
+                .onDisappear(perform: modals.coverDidDisappear)
+                .dismiss(when: modals.isClearingMap)
         } else {
             content
         }

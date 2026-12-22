@@ -71,6 +71,8 @@ final class RecordingEntry {
     private let unclaimedSeed: @MainActor () -> RecordingSeed?
     private let letGoOfUnclaimedWalk: @MainActor () -> Void
     private let settleRecovery: @MainActor () async -> Void
+    private let hasFailureToShow: @MainActor () -> Bool
+    private let walkIdentity: @MainActor () -> WalkIdentity?
     private let openRequests: HikeOpenRequests
 
     /// Whether the store refused the End that ``endWalkAndRecord()`` asked
@@ -78,10 +80,16 @@ final class RecordingEntry {
     /// ``recordInsteadOfWalk()`` has its question asked again instead.
     var walkEndRefused = false
 
-    /// The trail whose walk ``requestFromHomeScreen()`` would have to end
-    /// before recording, while the hiker is asked — see
+    /// The walk ``requestFromHomeScreen()`` would have to end before
+    /// recording, while the hiker is asked — see
     /// ``SwiftUICore/View/quickActionWalkAlert(_:from:entry:)``.
-    var walkAskedAbout: String?
+    var walkAskedAbout: AskedWalk?
+
+    /// A walk as the question about it names it, and which one it was.
+    struct AskedWalk: Equatable {
+        let trail: String
+        let walk: WalkIdentity?
+    }
 
     /// - Parameters:
     ///   - isLive: whether a recording is under way. Read inside the map's
@@ -104,6 +112,10 @@ final class RecordingEntry {
     ///   - settleRecovery: waits until `isLive` answers about the hiker's
     ///     recording rather than about the launch — see
     ///     ``HikeRecorder/settleAutomaticRecovery()``.
+    ///   - hasFailureToShow: whether the recorder failed on what is stored
+    ///     and nobody has been told — see
+    ///     ``HikeRecorder/hasStorageFailureToShow``.
+    ///   - walkIdentity: which walk `walkUnderWay` names.
     ///   - openRequests: where the request for the screen is sent.
     init(
         isLive: @escaping @MainActor () -> Bool,
@@ -114,6 +126,8 @@ final class RecordingEntry {
         unclaimedSeed: @escaping @MainActor () -> RecordingSeed? = { nil },
         letGoOfUnclaimedWalk: @escaping @MainActor () -> Void = { /* nothing kept */ },
         settleRecovery: @escaping @MainActor () async -> Void = { /* nothing to recover */ },
+        hasFailureToShow: @escaping @MainActor () -> Bool = { false },
+        walkIdentity: @escaping @MainActor () -> WalkIdentity? = { nil },
         openRequests: HikeOpenRequests
     ) {
         self.isLive = isLive
@@ -124,6 +138,8 @@ final class RecordingEntry {
         self.unclaimedSeed = unclaimedSeed
         self.letGoOfUnclaimedWalk = letGoOfUnclaimedWalk
         self.settleRecovery = settleRecovery
+        self.hasFailureToShow = hasFailureToShow
+        self.walkIdentity = walkIdentity
         self.openRequests = openRequests
     }
 
@@ -161,6 +177,8 @@ final class RecordingEntry {
             unclaimedSeed: { [weak recorder] in recorder?.unclaimedSeed },
             letGoOfUnclaimedWalk: { [weak recorder] in recorder?.letGoOfUnclaimedWalk() },
             settleRecovery: { [weak recorder] in await recorder?.settleAutomaticRecovery() },
+            hasFailureToShow: { [weak recorder] in recorder?.hasStorageFailureToShow == true },
+            walkIdentity: { [weak walkSession] in walkSession?.walkIdentity },
             openRequests: openRequests
         )
     }
@@ -197,12 +215,27 @@ final class RecordingEntry {
     /// It can be what launched the app, so a recording the launch is
     /// recovering is waited for: until then it reads as live, and a hiker
     /// with nothing to recover would be shown a recording that never began.
+    /// One the launch could not read back is explained on the recording's
+    /// screen and nothing is started, because a start deletes it.
     func requestFromHomeScreen() {
         Task {
             await settleRecovery()
-            walkAskedAbout = walkToEnd
-            requestRecording()
+            if hasFailureToShow() {
+                openRequests.openRecording()
+            } else if let trail = walkToEnd {
+                walkAskedAbout = AskedWalk(trail: trail, walk: walkIdentity())
+            } else {
+                requestRecording()
+            }
         }
+    }
+
+    /// The hiker said yes to ending `asked`: ``endWalkAndRecord()``, unless
+    /// another walk has replaced that one since, which nobody was asked
+    /// about — see ``WalkEndQuestion``.
+    func endAskedWalkAndRecord(_ asked: AskedWalk) {
+        guard walkToEnd == nil || walkIdentity() == asked.walk else { return }
+        endWalkAndRecord()
     }
 
     /// The recording screen's Start: ``requestRecording()``, except that a
@@ -269,5 +302,18 @@ extension HikeRecorder {
     var hasScreenToShow: Bool {
         if case .failed = phase { return true }
         return isActive
+    }
+
+    /// Whether the recorder failed on what is stored, with no session behind
+    /// the failure and nobody having dismissed it. After a launch that is a
+    /// recording it could not read back, still on disk, whose journal and
+    /// draft a start would delete. A refusal of location is not one: the
+    /// hiker may have lifted it in Settings, and a start asks again.
+    var hasStorageFailureToShow: Bool {
+        guard !isActive, case let .failed(failure) = phase else { return false }
+        return switch failure {
+        case .locationDenied, .preciseLocationRequired: false
+        case .save, .storage, .storageUnavailable, .tooShort: true
+        }
     }
 }

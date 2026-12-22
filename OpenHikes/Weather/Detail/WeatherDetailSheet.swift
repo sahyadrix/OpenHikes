@@ -110,6 +110,7 @@ private struct WeatherDetailSheetModifier: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(isPresented: modals.binding(modals.weatherDetail.isPresentedBinding, for: presenter)) {
             WeatherDetailView(weather: weather)
+                .closesToClearTheMap()
                 // Both, not one: at an accessibility text size the credits and
                 // the legal link stop fitting a half sheet, and a legal notice
                 // that cannot be read has not been given.

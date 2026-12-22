@@ -922,7 +922,8 @@ is promoted, and stamps the version at build time: the tags, not
   leaves the map live behind it while the map sheet is already presenting the
   card, so the card presents those modals over itself while it is up
   (`presentsMapControlsOverCard()`). Anything new a map control opens joins
-  them there.
+  them there. A screen presented over the map sheet wears
+  `closesToClearTheMap()`, or the Home Screen's quick action records behind it.
 - **What follows an alert is an alert.** A `confirmationDialog` raised from
   an alert's button is never presented, so the question the recording's stop
   alert leads to is a second alert (`RecordingCard`). And an alert's text

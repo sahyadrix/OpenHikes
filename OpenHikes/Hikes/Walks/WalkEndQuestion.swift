@@ -28,6 +28,20 @@ import OpenHikesShared
 import os
 import SwiftUI
 
+/// Which walk a question is about, by its trail and its start, so that its
+/// answer ends that walk and not one that has replaced it.
+struct WalkIdentity: Equatable {
+    let hikeID: UUID
+    let startedAt: Date
+}
+
+extension TrailWalkSession {
+    /// The walk under way.
+    var walkIdentity: WalkIdentity? {
+        record.map { WalkIdentity(hikeID: $0.hikeID, startedAt: $0.startedAt) }
+    }
+}
+
 @MainActor
 @Observable
 final class WalkEndQuestion {
@@ -53,17 +67,12 @@ final class WalkEndQuestion {
     /// button says its own; the capsule has nowhere to put an alert, so it
     /// says it here.
     var refusedPhase: TrailWalkPhase?
-    /// The walk the question was asked about, by its trail and its start.
+    /// The walk the question was asked about.
     /// The capsule can ask on another hike's screen, and while the alert is
     /// up a matched fix can end that walk and start one along the trail on
     /// screen. *End* given for the first must not end the second, which would
     /// be dropped as too short.
-    @ObservationIgnored private var askedWalk: AskedWalk?
-
-    private struct AskedWalk: Equatable {
-        let hikeID: UUID
-        let startedAt: Date
-    }
+    @ObservationIgnored private var askedWalk: WalkIdentity?
 
     init(session: TrailWalkSession, endings: EventFeed<ActivityEnding>, review: AppReviewPrompt? = nil) {
         self.session = session
@@ -74,7 +83,7 @@ final class WalkEndQuestion {
     /// What End does: asks first.
     func ask() {
         guard session.phase != nil else { return }
-        askedWalk = currentWalk
+        askedWalk = session.walkIdentity
         isAsking = true
     }
 
@@ -92,7 +101,7 @@ final class WalkEndQuestion {
     /// see ``AppReviewPolicy``. *End Hike and Record* and *Record Instead*
     /// end the walk too, but for a recording that is starting.
     func end() {
-        guard askedWalk != nil, currentWalk == askedWalk else {
+        guard askedWalk != nil, session.walkIdentity == askedWalk else {
             // What it was about has ended without it.
             Self.logger.notice("End's answer came after its walk ended; dropped")
             return
@@ -112,11 +121,6 @@ final class WalkEndQuestion {
     }
 
     private static let logger = Logger(subsystem: "OpenHikes", category: "TrailWalk")
-
-    /// The walk under way, as ``askedWalk`` keeps one.
-    private var currentWalk: AskedWalk? {
-        session.record.map { AskedWalk(hikeID: $0.hikeID, startedAt: $0.startedAt) }
-    }
 }
 
 extension View {

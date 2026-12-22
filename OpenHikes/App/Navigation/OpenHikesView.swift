@@ -648,7 +648,8 @@ private extension OpenHikesView {
             case .maker: openMaker()
             case .place: openPlaceAdder()
             case .ending(let ending): end(ending)
-            case .quickAction(.recordHike): appModel.recordingEntry.requestFromHomeScreen()
+            case .quickAction(.recordHike):
+                mapControls.clearMap(then: appModel.recordingEntry.requestFromHomeScreen)
             }
         }
     }

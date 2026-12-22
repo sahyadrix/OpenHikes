@@ -125,6 +125,38 @@ struct MapControlModalsTests {
         #expect(!modals.isClosingCard)
     }
 
+    @Test("with nothing over the map sheet, what waits for it to be clear runs at once")
+    func clearsAtOnce() {
+        let modals = MapControlModals()
+        var runs = 0
+
+        modals.clearMap { runs += 1 }
+
+        #expect(runs == 1)
+        #expect(!modals.isClearingMap)
+    }
+
+    @Test("over a card and what it presents, it runs once, when both have gone")
+    func clearsOnceEverythingHasGone() {
+        let modals = MapControlModals()
+        var runs = 0
+        modals.coverDidAppear()
+        modals.coverDidAppear()
+
+        modals.clearMap { runs += 1 }
+        #expect(modals.isClearingMap)
+        modals.coverDidDisappear()
+        #expect(runs == 0, "the card is still going")
+
+        modals.coverDidDisappear()
+        #expect(runs == 1)
+        #expect(!modals.isClearingMap)
+
+        modals.coverDidAppear()
+        modals.coverDidDisappear()
+        #expect(runs == 1, "a screen closed later has nothing waiting on it")
+    }
+
     @Test("closing one, from either presenter, lowers its flag and no other")
     func aBindingWritesItsFlag() {
         let modals = MapControlModals()

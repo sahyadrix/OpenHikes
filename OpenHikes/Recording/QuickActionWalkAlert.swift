@@ -38,11 +38,11 @@ private struct QuickActionWalkAlert: ViewModifier {
                 "Record a Hike",
                 isPresented: modals.binding($entry.walkAskedAbout.isPresent(), for: presenter),
                 presenting: entry.walkAskedAbout
-            ) { _ in
-                Button("End Hike and Record") { entry.endWalkAndRecord() }
+            ) { asked in
+                Button("End Hike and Record") { entry.endAskedWalkAndRecord(asked) }
                 Button("Cancel", role: .cancel) { /* the walk goes on */ }
-            } message: { trail in
-                Text("End your hike on \(trail) and start recording?")
+            } message: { asked in
+                Text("End your hike on \(asked.trail) and start recording?")
             }
     }
 }

@@ -8,6 +8,7 @@
 
 @testable import OpenHikes
 import Testing
+import UIKit
 
 @MainActor
 @Suite("Home Screen quick actions")
@@ -53,5 +54,23 @@ struct HomeScreenQuickActionTests {
         await first.drain()
 
         #expect(first.received.isEmpty)
+    }
+
+    @Test("the scene's delegate hands on what the system gives it, and answers for it")
+    func sceneDelegateHandsItOn() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let delegate = HomeScreenSceneDelegate()
+        var answers: [Bool] = []
+        for type in [recordHike.rawValue, "tappium.com.OpenHikes.something-newer"] {
+            let item = UIApplicationShortcutItem(type: type, localizedTitle: type)
+            delegate.windowScene(scene, performActionFor: item) { answers.append($0) }
+        }
+        let first = MarkedFeedReader<HomeScreenQuickAction> { requests in
+            delegate.quickActions.actions(into: requests) { .message($0) }
+        }
+        await first.drain()
+
+        #expect(answers == [true, false])
+        #expect(first.received == [recordHike])
     }
 }

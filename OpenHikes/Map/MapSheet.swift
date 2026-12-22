@@ -224,6 +224,7 @@ struct MapSheet: View {
                 cloudSync: appModel.cloudSync,
                 entitlement: appModel.entitlement
             )
+            .closesToClearTheMap()
         }
         // Focusing the search field expands the sheet to full height.
         //

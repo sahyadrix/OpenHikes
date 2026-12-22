@@ -367,6 +367,7 @@ private struct ProPaywallSheetModifier: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(isPresented: modals.binding(modals.proPaywall.isPresentedBinding, for: presenter)) {
             MapPaywallView(store: entitlement)
+                .closesToClearTheMap()
         }
     }
 }

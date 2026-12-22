@@ -176,9 +176,10 @@ struct RecordingEntryTests {
     }
 
     @Test("the Home Screen's Record a Hike asks about a walk under way, and starts nothing beside it")
-    func homeScreenAsksAboutAWalk() async {
+    func homeScreenAsksAboutAWalk() async throws {
         let requests = HikeOpenRequests()
         let sent = FeedReader(requests.links())
+        let walk = WalkIdentity(hikeID: UUID(), startedAt: Date(timeIntervalSince1970: 1_750_000_000))
         var walking: String? = "Ridge Loop"
         var starts = 0
         let entry = RecordingEntry(
@@ -189,20 +190,51 @@ struct RecordingEntryTests {
                 walking = nil
                 return true
             },
+            walkIdentity: { walking == nil ? nil : walk },
             openRequests: requests
         )
 
         entry.requestFromHomeScreen()
         await settleDelegateHop(until: "the walk to be asked about") { entry.walkAskedAbout != nil }
 
-        #expect(entry.walkAskedAbout == "Ridge Loop")
+        let asked = try #require(entry.walkAskedAbout)
+        #expect(asked == RecordingEntry.AskedWalk(trail: "Ridge Loop", walk: walk))
         #expect(starts == 0)
 
-        entry.endWalkAndRecord()
+        entry.endAskedWalkAndRecord(asked)
         await settleDelegateHop(until: "the screen to be asked for") { sent.received.count == 1 }
 
         #expect(starts == 1)
         #expect(sent.received.count == 1, "asking opened nothing")
+    }
+
+    @Test("an answer about one walk does not end the walk that replaced it")
+    func homeScreenAnswerIsForItsOwnWalk() async throws {
+        let startedAt = Date(timeIntervalSince1970: 1_750_000_000)
+        var walk = WalkIdentity(hikeID: UUID(), startedAt: startedAt)
+        var starts = 0
+        var ends = 0
+        let entry = RecordingEntry(
+            isLive: { false },
+            start: { _ in starts += 1 },
+            walkUnderWay: { "Ridge Loop" },
+            endWalk: {
+                ends += 1
+                return true
+            },
+            walkIdentity: { walk },
+            openRequests: HikeOpenRequests()
+        )
+        entry.requestFromHomeScreen()
+        await settleDelegateHop(until: "the walk to be asked about") { entry.walkAskedAbout != nil }
+        let asked = try #require(entry.walkAskedAbout)
+
+        // The same trail, set out on again while the question was up.
+        walk = WalkIdentity(hikeID: walk.hikeID, startedAt: startedAt.addingTimeInterval(60))
+        entry.endAskedWalkAndRecord(asked)
+
+        #expect(ends == 0)
+        #expect(starts == 0)
     }
 
     @Test("recording instead of a walk ends it, then starts the recording with what the walk covered")

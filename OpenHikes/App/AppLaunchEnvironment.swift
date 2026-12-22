@@ -766,4 +766,25 @@ nonisolated extension AppLaunchEnvironment {
         false
         #endif
     }
+
+    private static let quickActionArgument = "--ui-test-quick-action"
+
+    /// Whether each return from the background is made by the Home Screen's
+    /// *Record a Hike*. A test that pressed the icon would have SpringBoard
+    /// launch the app without `--ui-testing`, over the real store, if the
+    /// system had ended it meanwhile. See ``HomeScreenSceneDelegate``.
+    static let returnsByQuickAction = returnsByQuickAction(
+        askedFor: ProcessInfo.processInfo.arguments,
+        isUITesting: isUITesting
+    )
+
+    /// Whether `--ui-test-quick-action` was passed, only alongside
+    /// `--ui-testing` in a `DEBUG` build, as every such argument is.
+    static func returnsByQuickAction(askedFor arguments: [String], isUITesting: Bool) -> Bool {
+        #if DEBUG
+        isUITesting && arguments.contains(quickActionArgument)
+        #else
+        false
+        #endif
+    }
 }
