@@ -9,6 +9,7 @@
 use arbitrary::Arbitrary;
 use openhikes_core::RoutePoint;
 use openhikes_core::elevation;
+use openhikes_core::error::GpxError;
 use openhikes_core::follow::{WatchRouteTracker, WatchTrailPoint};
 use openhikes_core::geo::{self, LatLon};
 use openhikes_core::gpx::{self, ExportTrack, Limits, ParseOptions};
@@ -21,11 +22,100 @@ use openhikes_core::simplify::{decimated_indices, decimated_indices_keeping, rdp
 use openhikes_core::stats::{route_statistics, route_statistics_with_distance};
 use std::collections::{BTreeMap, HashSet};
 
+/// A coordinate as the exporter writes it and the importer then reads it back: latitude
+/// to seven decimals, longitude folded into `[-180, 180)` with seven decimals.
+fn as_written(lat: f64, lon: f64) -> (f64, f64) {
+    let lat = format!("{lat:.7}").parse().unwrap_or(f64::NAN);
+    let lon = gpx::formatted_longitude(lon).parse().unwrap_or(f64::NAN);
+    (lat, lon)
+}
+
+/// The importer's placeholder rule for a recorded track, written out here from its
+/// documentation (Swift `GPXImport.droppingPlaceholderFixes`, the Rust
+/// `gpx::TELEPORT_*` constants) and not taken from a second import: an interior fix is
+/// dropped when it is further than `TELEPORT_DISTANCE_METERS` from both neighbours
+/// while those two neighbours lie within `TELEPORT_NEIGHBOR_SPAN_METERS` of each other.
+/// One pass; the first and last fix always stay.
+fn without_isolated_jumps(points: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    if points.len() <= 2 {
+        return points;
+    }
+    let apart = |a: (f64, f64), b: (f64, f64)| geo::distance_meters(LatLon::new(a.0, a.1), LatLon::new(b.0, b.1));
+    let mut kept = vec![points[0]];
+    for w in points.windows(3) {
+        let isolated = apart(w[0], w[1]) > gpx::TELEPORT_DISTANCE_METERS
+            && apart(w[1], w[2]) > gpx::TELEPORT_DISTANCE_METERS
+            && apart(w[0], w[2]) < gpx::TELEPORT_NEIGHBOR_SPAN_METERS;
+        if !isolated {
+            kept.push(w[1]);
+        }
+    }
+    kept.push(points[points.len() - 1]);
+    kept
+}
+
+/// The coordinates a re-import of `gpx::write` of `route` must return, worked out from
+/// the exported route alone.
+///
+/// The exporter always writes a recorded `<trk>`, with a `<trkseg>` break at every pause,
+/// even when the route came from a planned `<rte>`. The importer runs the placeholder
+/// rule on a recorded track and on no planned route, so a route that survived its first
+/// import untouched can lose an isolated jump on its second. That is documented
+/// behaviour, not corruption. What the re-import may drop is exactly:
+///
+/// * a fix the seven-decimal rounding turned into `(0, 0)` or one no map can project;
+/// * an isolated jump inside one segment ([`without_isolated_jumps`]); windows never
+///   span a segment break.
+///
+/// Everything else must come back, once, in order.
+#[must_use]
+pub fn expected_reimport(route: &[RoutePoint]) -> Vec<(f64, f64)> {
+    let mut segments: Vec<Vec<(f64, f64)>> = Vec::new();
+    for (index, p) in route.iter().enumerate() {
+        let at = as_written(p.lat, p.lon);
+        match segments.last_mut() {
+            Some(segment) if index > 0 && !p.paused => segment.push(at),
+            _ => segments.push(vec![at]),
+        }
+    }
+    segments
+        .into_iter()
+        .flat_map(|segment| {
+            let located =
+                segment.into_iter().filter(|&(lat, lon)| mercator::is_representable(lat, lon) && (lat != 0.0 || lon != 0.0)).collect();
+            without_isolated_jumps(located)
+        })
+        .collect()
+}
+
+/// Compares a re-imported route with [`expected_reimport`]; `Err` names the corruption.
+///
+/// # Errors
+/// Point loss, point duplication, or a point that moved or changed place.
+pub fn check_reimport(expected: &[(f64, f64)], again: &[RoutePoint]) -> Result<(), String> {
+    if again.len() < expected.len() {
+        return Err(format!("unexpected point loss: {} points expected after re-import, {} returned", expected.len(), again.len()));
+    }
+    if again.len() > expected.len() {
+        return Err(format!("unexpected point duplication: {} points expected after re-import, {} returned", expected.len(), again.len()));
+    }
+    for (index, (want, got)) in expected.iter().zip(again).enumerate() {
+        // Both sides read the same seven-decimal text, so only a real change exceeds this.
+        let same = (want.0 - got.lat).abs() <= 1e-9 && (want.1 - got.lon).abs() <= 1e-9;
+        if !same {
+            return Err(format!("point {index} moved or was reordered: expected {want:?}, got ({}, {})", got.lat, got.lon));
+        }
+    }
+    Ok(())
+}
+
 /// Fuzzes the one door untrusted bytes come through.
 ///
 /// Contract (the Swift `GPXFuzzTests` contract, plus two the Rust API makes cheap): the
 /// import returns a typed error or tracks the rest of the app can hold; every track it
-/// returns can be exported again and re-imported with the same point count.
+/// returns can be exported again, and the re-import returns exactly the points
+/// [`expected_reimport`] works out, no more, no fewer, none moved. The count is *not*
+/// required to equal the first import's: see [`expected_reimport`].
 pub fn gpx_parse(data: &[u8]) {
     let mut options = ParseOptions::new(1_900_000_000.0);
     // Small ceilings keep every execution fast and exercise the refusal paths.
@@ -55,10 +145,19 @@ pub fn gpx_parse(data: &[u8]) {
             places: track.places.clone(),
         };
         let xml = gpx::write(&export, "Photo").expect("a parsed track is always exportable");
-        // ...and the result must be readable as a line of the same length.
-        if track.route.len() >= 2 {
-            let again = gpx::parse(xml.as_bytes(), &options).expect("exported GPX is readable");
-            assert_eq!(again.tracks[0].route.len(), track.route.len());
+        // ...and the result must be readable, holding exactly the points worked out
+        // from the exported route (not from this second import).
+        let expected = expected_reimport(&track.route);
+        match gpx::parse(xml.as_bytes(), &options) {
+            Ok(again) => {
+                assert_eq!(again.tracks.len(), 1, "an exported track is one track");
+                if let Err(why) = check_reimport(&expected, &again.tracks[0].route) {
+                    panic!("{why}");
+                }
+            }
+            // Only when rounding left nothing to keep.
+            Err(GpxError::NoUsablePoints) => assert!(expected.is_empty(), "re-import found no points, {} expected", expected.len()),
+            Err(other) => panic!("exported GPX is unreadable: {other:?}"),
         }
     }
 }
