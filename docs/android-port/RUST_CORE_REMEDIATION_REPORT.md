@@ -14,6 +14,8 @@ Status values: PASS / PARTIAL / FAIL / BLOCKED. Tags: **[E]** executed this sess
 
 Every defect that could be fixed on this machine is fixed and re-verified: the library is packaged, built by Gradle, loaded and exercised on Android emulators (4 KB and 16 KB pages), 16 KB aligned, bounded against hostile counts, audited and benchmarked. **The application APK now builds and contains the Rust libraries (§0).** Three things cannot be closed here and are reported as **BLOCKED**, not claimed: Swift-vs-Rust parity against real Swift output (no Swift toolchain), coverage-guided fuzzing (libFuzzer does not build on Windows; no WSL, no Docker), and arm64 runtime (no arm64 device or usable emulator image). Runtime evidence covers **x86_64 only**. No workflow has been run on GitHub. Step 14 was not started.
 
+> **Superseded by §0A (kept as history).** The two "FINAL VERDICT" statements (this one and §15) and "No workflow has been run on GitHub. Step 14 was not started." describe the state before the CI, fuzzing and Swift-parity work. **Current Step 13 status (§0A.1):** Rust core implementation **COMPLETE**; Rust core verification **CONDITIONALLY ACCEPTED**; Swift parity **DEFERRED - NOT VERIFIED**; ARM64 runtime **PENDING**. Android CI has passed on Linux (§0.0, §0A.2), libFuzzer ran for one commit (§0A.3), and Steps 14A to 14C have since been completed (see [`MILESTONE_STATUS.md`](MILESTONE_STATUS.md)). The "BLOCKED" statuses in §0.4 and §0.5 are superseded as stated in §0A.3 and §0A.4. The cleanup commit that recorded this status is `d3e8ea0b155834b56730024f35f8191a27ad130a` (§0A.2).
+
 ---
 
 ## 0A. Status update (2026-12-24, after the CI, fuzzing and macOS-runner work)
@@ -29,7 +31,7 @@ Every defect that could be fixed on this machine is fixed and re-verified: the l
 | Swift-to-Rust parity | **DEFERRED, NOT VERIFIED.** No genuine `swift.json` has ever been produced or compared. Complete cross-platform functional equivalence is **not** claimed |
 | ARM64 runtime | **PENDING.** Runtime evidence is x86_64 only (4 KB and 16 KB pages) |
 
-The remaining checks are Swift parity, which needs a Mac, and ARM64 runtime, which needs an arm64 device or image. Step 14 was not started.
+The remaining checks are Swift parity, which needs a Mac, and ARM64 runtime, which needs an arm64 device or image. Step 14 was not started *when this section was written*; Steps 14A to 14C were completed afterwards (see [`MILESTONE_STATUS.md`](MILESTONE_STATUS.md)).
 
 ### 0A.2 Android CI (Linux) — PASS [E]
 
@@ -41,7 +43,9 @@ All runs are `Android CI` on `ubuntu-latest`, both jobs (`Android Build & Unit T
 | 51556317611 | `aed94adc` | success |
 | 51558910590 | `3cb32455` | success |
 | 51565618041 | `9d17122b` | success |
+| 51570837723 | `d3e8ea0b155834b56730024f35f8191a27ad130a` (Step 13 cleanup: defer Swift parity, finalize status, remove temporary push triggers) | success (both jobs; checked with `gh run view` during the documentation reconciliation) |
 
+* **Fuzz corpus replay count (correction).** The "5 passed" below is the count at `5f4a3416`. From `aed94adc` the replay step also runs the 20 round-trip regression tests (`fuzz/tests/gpx_roundtrip.rs`), so later CI logs (for example run 51603386398, Step 14C) show 20 + 5 passed in that step. The 232 workspace tests are unchanged.
 * **Rust unit tests:** 232 passed, 0 failed in CI (158 + 15 + 13 + 3 + 24 + 14 + 5); fuzz corpus replay 5 passed. Re-run locally on 2026-12-24 with `cargo +stable-x86_64-pc-windows-gnu test --workspace --release --locked`: **232 / 232**, `fmt --all --check` clean.
 * **Kotlin unit tests:** `:core:model:test :core:rust-core:testDebugUnitTest` pass in CI. Re-run locally with `--rerun --no-build-cache`: **12 / 12**, 0 failures. These run on a desktop JVM and do not prove Android runtime.
 * **Android instrumentation:** **28 / 28 on x86_64 emulators, 4 KB and 16 KB pages, run locally (§0.3).** CI has no emulator job, so instrumentation has **no CI evidence**.
@@ -94,11 +98,13 @@ All runs are `Android CI` on `ubuntu-latest`, both jobs (`Android Build & Unit T
 1. Swift parity: deferred (§0A.4).
 2. ARM64 runtime (arm64-v8a, armeabi-v7a, x86) and any physical device: pending.
 3. Instrumented tests have no CI job.
-4. The running application has never exercised the Rust core (§0A.7).
+4. The running application has never exercised the Rust core (§0A.7). *(Superseded: Step 14B wires the Rust core into the running app, and Step 14C uses it for recording distance; see [`STEP_14B_RUST_INTEGRATION.md`](STEP_14B_RUST_INTEGRATION.md).)*
 5. M-2 (a Kotlin-side size guard before `parse_gpx`) and R8/ProGuard keep rules for JNA are open (R-6).
 6. Longer fuzzing: only 300 s per target on one commit.
 
 ### 0A.7 Android application startup and Rust integration (analysis only, no code changed)
+
+*Historical analysis, kept as written. Its proposals were implemented in Steps 14A to 14C; the outcomes are in [`STEP_14A_STARTUP_VERIFICATION.md`](STEP_14A_STARTUP_VERIFICATION.md), [`STEP_14B_RUST_INTEGRATION.md`](STEP_14B_RUST_INTEGRATION.md) and [`STEP_14C_RECORDING_VERIFICATION.md`](STEP_14C_RECORDING_VERIFICATION.md). Statements below such as "the application has not been launched successfully" describe the state at the time.*
 
 **Observed [E, §0.3]:** the installed APK starts and then crashes with `MapLibreConfigurationException: Using MapView requires calling MapLibre.getInstance(...)`. This was **not** re-run on an emulator in this pass.
 

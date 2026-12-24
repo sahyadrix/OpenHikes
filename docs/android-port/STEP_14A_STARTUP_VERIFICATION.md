@@ -3,9 +3,32 @@
 Branch: `feature/android-port`. Emulator: `openhikes_api35` (API 35, x86_64, 1080x2340).
 Scope: MapLibre initialization, MapView lifecycle, startup stability, basic map interaction. Step 14B was not started.
 
-**Verdict: PARTIALLY COMPLETE.** Every Step 14A behaviour is verified at runtime, including pinch zoom and landscape.
-The one open item is that the Gradle build has not been run end to end here. The Rust task cannot run on this
+**Verdict when this document was first written: PARTIALLY COMPLETE.** Every Step 14A behaviour is verified at runtime, including pinch zoom and landscape.
+The one open item was that the Gradle build had not been run end to end here. The Rust task cannot run on this
 Windows machine, so all local builds excluded it and used previously built native libraries. See section 6.
+
+> **Status update (documentation reconciliation, 2026-12-24).** That open item is closed: the clean, exclusion-free Linux build passed
+> in GitHub Actions run [51585597230](https://github.com/sahyadrix/OpenHikes/actions/runs/51585597230) on commit
+> `f60a88351dbe82e8ab67f05ee55379d0787576a3` (section 9). Current status: **implementation COMPLETE; verification CONDITIONALLY ACCEPTED.**
+> The conditions are: process-death restoration is **unverified** (section 8, Limits); the instrumented tests ran on the local
+> emulator only, because CI only compiles them; and the map uses the remote demo style, so **offline topographic maps are not
+> part of Step 14A and are not complete**. The section 6 and 7 text below is kept as the historical record. The
+> cross-milestone summary is in [`MILESTONE_STATUS.md`](MILESTONE_STATUS.md).
+>
+> Provenance: this document was created in `f60a8835`; the section 9 CI record was added later, in `ec2a8b5d` (the Step 14B commit).
+> Both are on `origin/feature/android-port`.
+
+## 0. Original startup crash and root cause
+
+Recorded first in [`RUST_CORE_REMEDIATION_REPORT.md`](RUST_CORE_REMEDIATION_REPORT.md) sections 0.3 and 0A.7 (the crash was observed
+on the Step 13 APK on an x86_64 emulator):
+
+- Symptom: the app started (`am start` Status ok) and then crashed with
+  `MapLibreConfigurationException: Using MapView requires calling MapLibre.getInstance(...)` at `MapScreen.kt:29`.
+- Root cause: no code under `android/` called `MapLibre.getInstance`. `MapScreen` creates `MapView(context)` inside
+  `AndroidView { factory }`, and `MainActivity` composes it on the first frame, so the first composition threw.
+  `OpenHikesApplication.onCreate()` only built the Room database. The `MapView` lifecycle was not forwarded either.
+- Fix: sections 2 and 3 below (initialization in `Application.onCreate()`, lifecycle forwarding), and section 8 (camera state).
 
 ## 1. Previous image-handling error (resolved)
 

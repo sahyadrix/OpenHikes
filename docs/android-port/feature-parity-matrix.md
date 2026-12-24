@@ -2,6 +2,8 @@
 
 This document provides the definitive feature parity matrix across all capabilities and concludes with an evidence-based, chronological implementation sequence for porting OpenHikes to Android and Wear OS.
 
+> **Planning document, not a status report.** The "100% Full Parity" values below are the **design target** from the Step 12 planning phase. They are not verification evidence and do not mean the feature is built or tested. For what is actually implemented and verified (Steps 13 to 14C), see [`MILESTONE_STATUS.md`](MILESTONE_STATUS.md). Several rows name Rust components (MVT decoder, DEM hillshading, Marching Squares, a Rust journal, a Rust router) that do not exist in the Rust workspace; see [`RUST_CORE_VERIFICATION_REPORT.md`](RUST_CORE_VERIFICATION_REPORT.md) section 5.
+
 ---
 
 ## 1. Feature Parity Matrix

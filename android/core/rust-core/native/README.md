@@ -122,13 +122,16 @@ numbers, not Android numbers; re-run on a device class you care about.
 
 ## Honest limits
 
-* **Swift outputs were never produced.** There was no Swift toolchain here (**BLOCKED**). Parity was checked against
+* **Swift outputs were never produced (status: DEFERRED, NOT VERIFIED).** There was no Swift toolchain here, and three GitHub
+  macOS-runner requests were never acquired (see `docs/android-port/RUST_CORE_REMEDIATION_REPORT.md` §0A.4). Parity was checked against
   the Swift source by reading, the ported Swift fuzz contract, and an independent Python implementation (largest
   difference 2.47e-15 relative). `parity/swift/ParityDumpTests.swift` has never been compiled, and the
   Swift-side branch of `core/tests/parity_golden.rs` has never run against real Swift output.
   See `docs/NUMERICAL_DIFFERENCES.md` §1 for the exact steps that close this.
-* **libFuzzer did not run** (**BLOCKED**). `libfuzzer-sys` does not build on Windows and there is no WSL, so the
-  corpus replay driver (`fuzz/tests/replay.rs`) is what ran. Run `cargo fuzz` on Linux/macOS for coverage-guided fuzzing.
+* **libFuzzer cannot run on Windows.** `libfuzzer-sys` does not build there and there is no WSL, so locally only the
+  corpus replay driver (`fuzz/tests/replay.rs`) runs. Coverage-guided fuzzing has run on Linux through the
+  `Rust core fuzzing` workflow: run 51556350478, 3 targets × 300 s on commit `aed94adc`, all passed (smoke-level evidence only; see
+  `docs/android-port/RUST_CORE_REMEDIATION_REPORT.md` §0A.3).
 * Only **x86_64** was executed on an emulator. arm64-v8a, armeabi-v7a and x86 were cross-compiled, linked, packaged
   and ELF/zipalign-checked, but never run; no physical device was used.
 * On this Windows host a first-time *debug* host build of `getrandom`'s build dependency needs a full mingw

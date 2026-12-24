@@ -13,7 +13,7 @@ where that is not literally true, and why.
 | Swift's own fuzz contract (`GPXFuzzTests`, `GPXFuzzCorpus`) ported to `core/tests/gpx_fuzz_corpus.rs` | passes |
 | 12 real GPX files from `OpenHikes/SimulatedLocations` parsed; lengths pinned in `core/tests/fixtures_gpx.rs` | passes |
 | Independent Python re-implementation (`parity/reference.py`, platform libm) vs Rust on 19 tracks | passes; see §2 |
-| Swift output vs Rust output on the same inputs (`parity/swift/ParityDumpTests.swift` → `parity/golden/swift.json`) | **BLOCKED**: no Swift toolchain was available where this was built; the dump test (per-track statistics, RDP/decimation, `RouteProfile`, five haversine cases, one trail-matching scenario) has never been compiled or run, and the Swift-side comparison branch of `parity_golden.rs` has never executed against real Swift output |
+| Swift output vs Rust output on the same inputs (`parity/swift/ParityDumpTests.swift` → `parity/golden/swift.json`) | **DEFERRED, NOT VERIFIED** (was BLOCKED; three GitHub macOS-runner requests were also never acquired, see `docs/android-port/RUST_CORE_REMEDIATION_REPORT.md` §0A.4): no Swift toolchain was available where this was built; the dump test (per-track statistics, RDP/decimation, `RouteProfile`, five haversine cases, one trail-matching scenario) has never been compiled or run, and the Swift-side comparison branch of `parity_golden.rs` has never executed against real Swift output |
 | Property tests (24 properties; laws, round trips, brute-force oracles) | pass |
 
 So Swift-vs-Rust equality is **argued from code reading and checked against an independent Python
@@ -32,7 +32,7 @@ cargo test -p openhikes-core --test parity_golden -- --nocapture   # must not pr
 ```
 
 `.github/workflows/swift-parity.yml` (manual `workflow_dispatch`) runs exactly this on the repository's
-`xcode-27` runner and uploads `swift.json`. It has **not been run**.
+`xcode-27` runner and uploads `swift.json`. It has **not been run**: its three attempts (first on `xcode-27`, later on `macos-26`) never acquired a runner and executed no step (`docs/android-port/RUST_CORE_REMEDIATION_REPORT.md` §0A.4).
 
 `parity_golden` skips with an explicit message while `swift.json` is absent, and compares to the
 tolerances of §2 once it is present.

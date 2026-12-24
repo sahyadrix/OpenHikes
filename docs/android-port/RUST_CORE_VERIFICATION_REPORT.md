@@ -25,7 +25,20 @@
 > | M-5 audit / fuzz | BLOCKED | `cargo audit` and `cargo deny` **run, clean**; `cargo fuzz` **BLOCKED** |
 > | New | — | `:app:assembleDebug` fails on a pre-existing Room dependency defect in Step 12 code (unrelated to Rust) |
 >
-> **Current verdict: PARTIALLY COMPLETE** (reasons: Swift parity and coverage-guided fuzzing BLOCKED, x86_64-only runtime evidence, app APK not buildable). Rust tests now: 232/232 (original 210).
+> **Verdict at that time: PARTIALLY COMPLETE** (reasons: Swift parity and coverage-guided fuzzing BLOCKED, x86_64-only runtime evidence, app APK not buildable). Rust tests then: 232/232 (original 210).
+
+> ## Status update after the CI, fuzzing and Swift-parity work (2026-12-24, documentation reconciliation)
+>
+> The table and verdict above are the state after remediation and are kept as history. Later work changed four of those lines. Evidence is in [`RUST_CORE_REMEDIATION_REPORT.md`](RUST_CORE_REMEDIATION_REPORT.md) section 0A, and the cross-milestone summary is in [`MILESTONE_STATUS.md`](MILESTONE_STATUS.md).
+>
+> | Item in the table above | Now |
+> |---|---|
+> | "app APK not buildable" ("New") | **Resolved.** `api(libs.androidx.room.runtime)` in `:core:database`; `assembleDebug` is green locally and on Linux CI (run 51546091381). |
+> | H-4 Swift parity "BLOCKED" | **DEFERRED, NOT VERIFIED.** Three macOS-runner acquisitions failed (runs 51558910677 twice, 51565618048; no step executed). No genuine `swift.json` exists. Parity is not claimed. |
+> | M-5 `cargo fuzz` "BLOCKED" | **Run for one commit.** Run 51556350478, 3 targets × 300 s on `aed94adc`, all passed. Smoke-level evidence, not proof of absence of defects. |
+> | "x86_64-only runtime evidence" | **Unchanged: ARM64 runtime PENDING.** |
+>
+> **Step 13 status (current):** Rust core implementation **COMPLETE**; Rust core verification **CONDITIONALLY ACCEPTED** (conditions: Swift parity DEFERRED - NOT VERIFIED, ARM64 runtime PENDING); Swift parity **DEFERRED - NOT VERIFIED**; ARM64 runtime **PENDING**. Final cleanup commit `d3e8ea0b155834b56730024f35f8191a27ad130a`, Android CI run 51570837723 (success).
 
 ## ORIGINAL FINAL VERDICT (superseded by the update above): **PARTIALLY COMPLETE**
 

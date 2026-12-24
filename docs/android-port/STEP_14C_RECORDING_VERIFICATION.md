@@ -1,7 +1,27 @@
 # Step 14C: GPS Recording — Recovery and Verification
 
 Branch: `feature/android-port`. Scope: Android recording only (foreground service, permissions,
-Room persistence, Rust distance). No Step 15 work, no Swift or Rust-algorithm changes, nothing committed.
+Room persistence, Rust distance). No Step 15 work, no Swift or Rust-algorithm changes.
+
+> **Status (documentation reconciliation, 2026-12-24).** Sections 1 to 10 were written during the recovery, when nothing was
+> committed yet ("nothing committed" then). The work was committed afterwards as
+> `ab03a33e2218b3e76cb739b6612b234fe427a252` and pushed to `origin/feature/android-port`; section 11 records its CI run.
+> **Implementation: COMPLETE. Verification: CONDITIONALLY ACCEPTED** (emulator and simulated GPS only).
+>
+> | Item | Status |
+> |---|---|
+> | Room instrumentation tests | 7/7 PASS (local emulator) |
+> | Controller instrumentation tests (Rust-backed) | 6/6 PASS (local emulator) |
+> | App instrumentation tests | 23/23 PASS (local emulator, simulated GPS) |
+> | Linux CI (run 51603386398) | PASS (build, unit tests, test-APK assembly only) |
+> | Physical outdoor GPS | **NOT VERIFIED** |
+> | Long-duration recording | **NOT VERIFIED** |
+> | OEM battery-manager behavior | **NOT VERIFIED** |
+> | End-to-end process-death recovery | **NOT VERIFIED** (see section 7) |
+> | Instrumentation execution in CI | **NOT CONFIGURED** (CI compiles the test APK only) |
+> | Screenshot/visual verification | **NOT PERFORMED** |
+>
+> Cross-milestone summary: [`MILESTONE_STATUS.md`](MILESTONE_STATUS.md).
 
 ## 1. Recovered implementation
 
@@ -19,7 +39,8 @@ The interrupted task left ~24 files modified or added in the working tree. All w
 | Tests | `RecordingControllerTest`, `RecordingPermissionsTest`, `RecordingControllerRustInstrumentedTest`, `RoomRecordingStoreInstrumentedTest`, `RecordingServiceInstrumentedTest`, `RecordingPermissionDeniedInstrumentedTest` |
 | Debug-only | `app/src/debug/AndroidManifest.xml` (`ACCESS_MOCK_LOCATION`, for GPS injection) |
 
-The uncommitted Step 14B document update (`STEP_14B_RUST_INTEGRATION.md`), `AGENTS.md` and `.bob/` were not touched.
+The Step 14B document update (`STEP_14B_RUST_INTEGRATION.md`) was uncommitted at that moment and was not touched by the recovery; it was
+committed afterwards in the same commit `ab03a33e`. `AGENTS.md` and `.bob/` were not touched and are not part of that commit.
 
 ## 2. Original interruption
 
@@ -89,7 +110,11 @@ Declared with `foregroundServiceType="location"`, `FOREGROUND_SERVICE` and `FORE
 Started only by an explicit user action, `START_NOT_STICKY` (Android 12+ forbids restarting it from the
 background). The notification shows state, distance and time and is removed on stop. If the system ends the
 service mid-recording the session becomes PAUSED with `SERVICE_FAILURE` and can be resumed. After process
-death an unfinalized session is restored as PAUSED (`isRecovered`).
+death an unfinalized session is restored as PAUSED (`isRecovered`) by `RecordingController.restore()`.
+**Verification level of that recovery:** the Room store's `loadUnfinalizedSession` is covered by
+`RoomRecordingStoreInstrumentedTest`, and `RecordingServiceInstrumentedTest` asserts that `restore()` finds nothing after a
+normal Stop. **No test kills the app process and checks that the session returns as PAUSED**, so recovery after a real process
+death is design intent, not verified behavior.
 
 ## 8. Rust distance integration
 
@@ -133,11 +158,40 @@ refused. Backgrounding was exercised through Activity lifecycle state and screen
 Visual verification: **not performed** (no screenshots were taken or read); UI state was checked through
 Compose assertions and UIAutomator hierarchy.
 
-## 11. Remaining blockers
+## 11. Linux CI verification
 
-- `:core:rust-core:buildRustDebug` cannot run on this Windows host (no MSVC `link.exe`). All Gradle runs here used
-  `-x :core:rust-core:buildRustDebug` with the **pre-built** `libopenhikes_ffi.so` (all four ABIs) and UniFFI
-  binding from `native/target/android`. This is not a clean from-source native build; Rust compilation from source
-  is covered by the Linux CI workflow. Do **not** run that task without `-x` on this host: it wipes its outputs.
-- No real outdoor/GPS-receiver or OEM battery-manager testing; long-duration background recording is untested.
+- **Commit**: `ab03a33e2218b3e76cb739b6612b234fe427a252` ("Implement GPS recording and live statistics (Step 14C)"),
+  pushed to `origin/feature/android-port` (no force-push, no PR, not merged).
+- **Workflow**: "Android CI", run [51603386398](https://github.com/sahyadrix/OpenHikes/actions/runs/51603386398),
+  conclusion **success** (both jobs).
+
+| Check | Evidence |
+|---|---|
+| Rust core job | PASS (2m 9s): fmt, Clippy `-D warnings`, unit/property/FFI tests, fuzz replay, 4-ABI Android build. |
+| Rust compiles from source | `:core:rust-core:buildRustDebug` ran on Linux with no exclusion (`Compiling openhikes-core` / `openhikes-ffi`). |
+| UniFFI bindings | `uniffi-bindgen generate` ran; `:core:rust-core:compileDebugKotlin` passed. |
+| Kotlin compilation | `:core:location:compileDebugKotlin`, `:app:compileDebugKotlin`, `:app:compileDebugAndroidTestKotlin` passed. |
+| Debug APK | `assembleDebug` BUILD SUCCESSFUL. |
+| Instrumentation-test APK | `:app:assembleDebugAndroidTest` BUILD SUCCESSFUL. |
+| Unit tests run by CI | `:core:model:test :core:rust-core:test` BUILD SUCCESSFUL (includes `RecordingFixPolicyTest`, `RustGeoEngineTest`). |
+| Native library packaging | "Check the APK contains the Rust library for every ABI" passed (`libopenhikes_ffi.so` and `libjnidispatch.so`, 4 ABIs). |
+| Excluded Gradle tasks | None (no `-x`). |
+
+What CI does **not** do: it does not run any instrumentation test (the test APK is only built), does not run
+`:core:location:test` (`RecordingControllerTest`, `RecordingPermissionsTest`; the workflow runs only
+`:core:model:test` and `:core:rust-core:test`), and does not run `lintDebug`. Those results come from the local
+emulator/host runs in section 10 only.
+
+## 12. Remaining blockers and verification gaps
+
+- `:core:rust-core:buildRustDebug` cannot run on the local Windows host (no MSVC `link.exe`); local Gradle runs used
+  `-x :core:rust-core:buildRustDebug` with pre-built native libraries. The clean from-source build is the Linux CI
+  run above. Do **not** run that task without `-x` locally: it wipes its outputs.
+- Emulator only, with simulated GPS (test provider). No physical-device testing, no real outdoor recording, no
+  real GPS-receiver behavior.
+- Background recording was verified only by Activity lifecycle state and screen-off on the emulator, over
+  seconds. Long-duration background recording and OEM battery managers (which may kill a foreground service) are
+  untested. Android 12+ forbids restarting the service from the background, so a killed recording is restored as
+  PAUSED when the app is next opened.
+- CI does not execute instrumentation tests, `:core:location:test` or lint (see above).
 - No visual (screenshot) verification.

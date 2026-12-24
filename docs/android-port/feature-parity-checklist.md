@@ -2,6 +2,8 @@
 
 This checklist tracks feature parity progress across the Android migration.
 
+> **A tick means "code exists in the Android tree", not "verified".** The Rust/Swift parity of the Douglas-Peucker item is not measured against Swift output (Swift parity is DEFERRED), and live GPS recording has been verified on an emulator with simulated GPS only. See [`MILESTONE_STATUS.md`](MILESTONE_STATUS.md) for verification status.
+
 ---
 
 ## 1. Core Domain & Geometric Math
