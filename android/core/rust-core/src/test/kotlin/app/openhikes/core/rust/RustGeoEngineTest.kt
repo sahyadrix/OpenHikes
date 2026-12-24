@@ -99,6 +99,19 @@ class RustGeoEngineTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun testGeoRepositoryLegDistanceMatchesEngineWithoutPublishingReferenceState() = runTest {
+        val repository = GeoRepository(engine, StandardTestDispatcher(testScheduler))
+        val from = GeoCoordinate(47.5858, 12.9892)
+        val to = GeoCoordinate(47.5458, 12.9692)
+
+        val result = repository.calculateLegDistance(from, to)
+
+        assertThat(result.getOrThrow()).isEqualTo(engine.calculateDistance(from, to))
+        assertThat(repository.lastCalculatedDistance.value).isNull()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun testGeoRepositoryPathLengthAndValidation() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         val repository = GeoRepository(engine, testDispatcher)

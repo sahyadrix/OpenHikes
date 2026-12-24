@@ -11,9 +11,23 @@ import app.openhikes.core.designsystem.ButtonRole
 import app.openhikes.core.designsystem.RoleButton
 import app.openhikes.core.designsystem.liquidGlass
 import app.openhikes.core.model.HikeFormatters
+import app.openhikes.core.model.RecordingError
+import kotlin.math.roundToInt
+
+/** User-facing explanation of a recording problem. */
+fun RecordingError.userMessage(): String = when (this) {
+    RecordingError.PERMISSION_DENIED -> "Precise location permission is required to record a hike."
+    RecordingError.PERMISSION_REVOKED -> "Location permission was removed, so recording is paused."
+    RecordingError.LOCATION_DISABLED -> "GPS is turned off. Turn on location to keep recording."
+    RecordingError.NO_GPS_SIGNAL -> "Waiting for a GPS signal…"
+    RecordingError.STORAGE_FAILURE -> "Couldn’t save recording data. Points are kept and saving is retried."
+    RecordingError.SERVICE_FAILURE -> "Recording stopped unexpectedly and was paused. Resume to continue."
+}
 
 /**
  * Live Recording HUD overlay with active stats and Stop/Pause controls.
+ *
+ * Every figure is passed in from the recording state; nothing is computed here.
  */
 @Composable
 fun RecorderHud(
@@ -22,7 +36,10 @@ fun RecorderHud(
     isPaused: Boolean,
     onPauseResume: () -> Unit,
     onStop: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    acceptedPoints: Int = 0,
+    accuracyMeters: Float? = null,
+    message: String? = null
 ) {
     Box(
         modifier = modifier
@@ -45,6 +62,28 @@ fun RecorderHud(
                 StatColumn(
                     label = "Time",
                     value = HikeFormatters.formatDuration(durationSeconds)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                StatColumn(
+                    label = "GPS points",
+                    value = acceptedPoints.toString()
+                )
+                StatColumn(
+                    label = "Accuracy",
+                    value = accuracyMeters?.let { "±${it.roundToInt()} m" } ?: "—"
+                )
+            }
+
+            if (message != null) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
                 )
             }
 

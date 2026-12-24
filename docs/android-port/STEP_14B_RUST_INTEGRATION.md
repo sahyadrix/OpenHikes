@@ -3,7 +3,7 @@
 Branch: `feature/android-port`. Emulator: `openhikes_api35` (API 35, x86_64, 1080x2340).
 Scope: Integration of the native Rust core (`libopenhikes_ffi.so`) into the running Android application via clean domain/repository abstractions (`GeoEngine`, `RustGeoEngine`, `GeoRepository`). Step 14C (GPS recording, location permissions) was not started.
 
-**Verdict: COMPLETE.** Every Step 14B completion criterion is implemented, tested, and verified at runtime on an active emulator and in CI.
+**Verdict: COMPLETE.** Every Step 14B completion criterion is implemented, tested, and verified at runtime on an active emulator and on Linux CI.
 
 ---
 
@@ -160,7 +160,28 @@ Scope: Integration of the native Rust core (`libopenhikes_ffi.so`) into the runn
 
 ---
 
-## 9. Remaining Integration Work (Future Steps)
+## 9. Linux CI Verification (Commit `ec2a8b5d`)
+
+- **Workflow**: "Android CI" (GitHub Actions Run [51592163480](https://github.com/sahyadrix/OpenHikes/actions/runs/51592163480)).
+- **Conclusion**: **SUCCESS** (100% green on all jobs).
+
+| Check | Evidence |
+|---|---|
+| Rust Core Job (`test, lint, fuzz replay, Android build`) | **PASS** (2m 1s). Rust formatting, Clippy, unit/property/FFI tests, fuzz replay, and 4-ABI cross-compilation all passed. |
+| Android Build & Unit Tests Job | **PASS** (6m 24s). |
+| Rust Native Compilation | `:core:rust-core:buildRustDebug` executed without exclusion and built `libopenhikes_ffi.so` for `x86_64`, `arm64-v8a`, `armeabi-v7a`, and `x86`. |
+| UniFFI Bindings | Generated via `uniffi-bindgen` and compiled into Kotlin class files cleanly. |
+| Kotlin Compilation | `:app:compileDebugKotlin`, `:core:rust-core:compileDebugKotlin`, `:app:compileDebugAndroidTestKotlin` all passed. |
+| Debug APK Assembly | `assembleDebug` BUILD SUCCESSFUL; `openhikes-debug-apk` artifact generated and uploaded. |
+| Test APK Assembly | `:app:assembleDebugAndroidTest` BUILD SUCCESSFUL. |
+| Unit Tests | `:core:model:test` and `:core:rust-core:test` BUILD SUCCESSFUL. |
+| Native Library Packaging | Step "Check the APK contains the Rust library for every ABI" confirmed presence of `libopenhikes_ffi.so` and `libjnidispatch.so` across all four ABIs. |
+| Excluded Tasks | None. Full build executed without `-x` or task exclusions. |
+| CI Instrumentation Note | Instrumented tests (`RustApplicationIntegrationInstrumentedTest`, `MapLibreStartupInstrumentedTest`, etc.) are compiled into the test APK on CI; runtime execution was verified on the local Android emulator (48/48 passed). |
+
+---
+
+## 10. Remaining Integration Work (Future Steps)
 
 - **Step 14C**: Implement GPS recording pipeline using `LocationEngine` and stream fixes through Rust `WatchTracker` and `RouteProfile`.
 - **Step 14D**: GPX file import/export using Rust GPX parser and serializer.

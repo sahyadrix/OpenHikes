@@ -87,3 +87,47 @@ data class HikePhotoEntity(
     val longitude: Double,
     val license: String? = null
 )
+
+/**
+ * One GPS recording. [status] is `RECORDING`, `PAUSED` or `FINALIZED`; the counters are the last
+ * checkpoint written together with an accepted point, so a recording that ends with the process can
+ * be restored.
+ */
+@Entity(tableName = "recording_sessions")
+data class RecordingSessionEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+    @ColumnInfo(name = "ended_at") val endedAt: Long? = null,
+    val status: String,
+    @ColumnInfo(name = "elapsed_ms") val elapsedMs: Long = 0L,
+    @ColumnInfo(name = "distance_meters") val distanceMeters: Double = 0.0,
+    @ColumnInfo(name = "point_count") val pointCount: Int = 0,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long
+)
+
+/** An accepted GPS point of a recording, in the order it was accepted ([sequence]). */
+@Entity(
+    tableName = "recording_points",
+    foreignKeys = [
+        ForeignKey(
+            entity = RecordingSessionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["session_id"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["session_id", "sequence"], unique = true)]
+)
+data class RecordingPointEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @ColumnInfo(name = "session_id") val sessionId: String,
+    val sequence: Int,
+    @ColumnInfo(name = "timestamp_ms") val timestampMs: Long,
+    val latitude: Double,
+    val longitude: Double,
+    val altitude: Double? = null,
+    val accuracy: Float? = null,
+    val speed: Float? = null,
+    @ColumnInfo(name = "is_pause_boundary") val isPauseBoundary: Boolean = false
+)
+

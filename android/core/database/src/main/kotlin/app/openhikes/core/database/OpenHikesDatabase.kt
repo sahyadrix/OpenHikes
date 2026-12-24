@@ -1,9 +1,13 @@
 package app.openhikes.core.database
 
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import app.openhikes.core.database.entity.HikeEntity
 import app.openhikes.core.database.entity.HikeLocalStateEntity
 import app.openhikes.core.database.entity.HikePhotoEntity
+import app.openhikes.core.database.entity.RecordingPointEntity
+import app.openhikes.core.database.entity.RecordingSessionEntity
 import app.openhikes.core.database.entity.TrailPointEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -70,14 +74,67 @@ interface HikeLocalStateDao {
     suspend fun deleteLocalState(hikeId: String)
 }
 
+@Dao
+interface RecordingDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertSession(session: RecordingSessionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPoints(points: List<RecordingPointEntity>)
+
+    @Query("SELECT * FROM recording_sessions WHERE id = :id")
+    suspend fun getSession(id: String): RecordingSessionEntity?
+
+    @Query("SELECT * FROM recording_sessions WHERE status != 'FINALIZED' ORDER BY started_at DESC LIMIT 1")
+    suspend fun getUnfinalizedSession(): RecordingSessionEntity?
+
+    @Query("SELECT * FROM recording_points WHERE session_id = :sessionId ORDER BY sequence ASC")
+    suspend fun getPoints(sessionId: String): List<RecordingPointEntity>
+
+    @Query("SELECT * FROM recording_points WHERE session_id = :sessionId ORDER BY sequence DESC LIMIT 1")
+    suspend fun getLastPoint(sessionId: String): RecordingPointEntity?
+
+    @Query(
+        "UPDATE recording_sessions SET status = :status, elapsed_ms = :elapsedMs, " +
+            "distance_meters = :distanceMeters, point_count = :pointCount, updated_at = :updatedAt " +
+            "WHERE id = :id"
+    )
+    suspend fun updateCheckpoint(
+        id: String,
+        status: String,
+        elapsedMs: Long,
+        distanceMeters: Double,
+        pointCount: Int,
+        updatedAt: Long
+    )
+
+    @Query(
+        "UPDATE recording_sessions SET status = 'FINALIZED', ended_at = :endedAt, elapsed_ms = :elapsedMs, " +
+            "distance_meters = :distanceMeters, point_count = :pointCount, updated_at = :endedAt " +
+            "WHERE id = :id"
+    )
+    suspend fun markFinalized(
+        id: String,
+        endedAt: Long,
+        elapsedMs: Long,
+        distanceMeters: Double,
+        pointCount: Int
+    )
+
+    @Query("DELETE FROM recording_sessions WHERE id = :id")
+    suspend fun deleteSession(id: String)
+}
+
 @Database(
     entities = [
         HikeEntity::class,
         HikeLocalStateEntity::class,
         TrailPointEntity::class,
-        HikePhotoEntity::class
+        HikePhotoEntity::class,
+        RecordingSessionEntity::class,
+        RecordingPointEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class OpenHikesDatabase : RoomDatabase() {
@@ -85,4 +142,32 @@ abstract class OpenHikesDatabase : RoomDatabase() {
     abstract fun trailPointDao(): TrailPointDao
     abstract fun hikePhotoDao(): HikePhotoDao
     abstract fun hikeLocalStateDao(): HikeLocalStateDao
+    abstract fun recordingDao(): RecordingDao
+
+    companion object {
+        /** Adds the GPS recording tables; existing hikes are untouched. */
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `recording_sessions` (`id` TEXT NOT NULL, " +
+                        "`started_at` INTEGER NOT NULL, `ended_at` INTEGER, `status` TEXT NOT NULL, " +
+                        "`elapsed_ms` INTEGER NOT NULL, `distance_meters` REAL NOT NULL, " +
+                        "`point_count` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `recording_points` " +
+                        "(`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `session_id` TEXT NOT NULL, " +
+                        "`sequence` INTEGER NOT NULL, `timestamp_ms` INTEGER NOT NULL, " +
+                        "`latitude` REAL NOT NULL, `longitude` REAL NOT NULL, `altitude` REAL, " +
+                        "`accuracy` REAL, `speed` REAL, `is_pause_boundary` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`session_id`) REFERENCES `recording_sessions`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_recording_points_session_id_sequence` " +
+                        "ON `recording_points` (`session_id`, `sequence`)"
+                )
+            }
+        }
+    }
 }

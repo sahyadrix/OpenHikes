@@ -31,7 +31,8 @@ private const val TAG = "MapScreen"
 @Composable
 fun MapScreen(
     onStartRecording: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isRecordingActive: Boolean = false
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -149,18 +150,20 @@ fun MapScreen(
             }
         }
 
-        // Floating Action Capsule on the leading/bottom edge
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 16.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            RoleButton(
-                text = "Record",
-                onClick = onStartRecording,
-                role = ButtonRole.PRIMARY
-            )
+        // Floating Action Capsule on the leading/bottom edge. Starting is only valid while idle.
+        if (!isRecordingActive) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 16.dp, bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                RoleButton(
+                    text = "Record",
+                    onClick = onStartRecording,
+                    role = ButtonRole.PRIMARY
+                )
+            }
         }
     }
 }

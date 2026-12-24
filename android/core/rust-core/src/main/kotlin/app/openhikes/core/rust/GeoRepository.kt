@@ -48,6 +48,16 @@ class GeoRepository(
         }
 
     /**
+     * Calculates the distance of one leg of a live recording through the same engine as
+     * [calculateDistance], without touching [lastCalculatedDistance] (which is the diagnostic
+     * reference measurement, not a recording statistic).
+     */
+    suspend fun calculateLegDistance(from: GeoCoordinate, to: GeoCoordinate): Result<Double> =
+        withContext(dispatcher) {
+            runCatching { geoEngine.calculateDistance(from, to) }
+        }
+
+    /**
      * Calculates total path length in meters along a coordinate sequence.
      */
     suspend fun calculatePathLength(coordinates: List<GeoCoordinate>): Result<Double> =
