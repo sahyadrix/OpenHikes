@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Repository | `OpenHikes` (`c:\IBM_Bob\OpenHikes`, branch `main`; the `android/` tree is untracked; nothing was committed or pushed) |
+| Repository | `OpenHikes` (`c:\IBM_Bob\OpenHikes`). Sections written before 2026-12-24 08:30 UTC describe the local `main` working tree; the work is now committed as `5f4a3416` on `feature/android-port` (fork `sahyadrix/OpenHikes`) and pushed. Not merged into `main` |
 | Date | 2026-12-24 |
 | Input | `RUST_CORE_VERIFICATION_REPORT.md` (original verdict **PARTIALLY COMPLETE**, "not ready for next phase") |
 | Machine | Windows 11 x64, JDK 17.0.20, Gradle 8.11.1, AGP 8.7.3, NDK 26.1.10909125, build-tools 36.0.0, Rust via `cargo +stable-x86_64-pc-windows-gnu` (the pinned MSVC host cannot link here) |
@@ -16,9 +16,187 @@ Every defect that could be fixed on this machine is fixed and re-verified: the l
 
 ---
 
+## 0A. Status update (2026-12-24, after the CI, fuzzing and macOS-runner work)
+
+**This section supersedes the status statements in the sections below where they differ.** Those sections are kept unchanged as the audit history; each affected one carries a pointer here.
+
+### 0A.1 Step 13 status
+
+| Item | Status |
+|---|---|
+| Rust core implementation | **COMPLETE** |
+| Rust core verification | **CONDITIONALLY ACCEPTED**: Rust tests, lint, fuzz replay, libFuzzer fuzzing (300 s per target), Linux CI and x86_64 emulator runs pass. The conditions are the two items below |
+| Swift-to-Rust parity | **DEFERRED, NOT VERIFIED.** No genuine `swift.json` has ever been produced or compared. Complete cross-platform functional equivalence is **not** claimed |
+| ARM64 runtime | **PENDING.** Runtime evidence is x86_64 only (4 KB and 16 KB pages) |
+
+The remaining checks are Swift parity, which needs a Mac, and ARM64 runtime, which needs an arm64 device or image. Step 14 was not started.
+
+### 0A.2 Android CI (Linux) — PASS [E]
+
+All runs are `Android CI` on `ubuntu-latest`, both jobs (`Android Build & Unit Tests`, `Rust core (test, lint, fuzz replay, Android build)`) successful. Source: `gh run list` / `gh run view` on `sahyadrix/OpenHikes`.
+
+| Run | Commit | Result |
+|---|---|---|
+| 51546091381 | `5f4a3416` | success (details in §0.0) |
+| 51556317611 | `aed94adc` | success |
+| 51558910590 | `3cb32455` | success |
+| 51565618041 | `9d17122b` | success |
+
+* **Rust unit tests:** 232 passed, 0 failed in CI (158 + 15 + 13 + 3 + 24 + 14 + 5); fuzz corpus replay 5 passed. Re-run locally on 2026-12-24 with `cargo +stable-x86_64-pc-windows-gnu test --workspace --release --locked`: **232 / 232**, `fmt --all --check` clean.
+* **Kotlin unit tests:** `:core:model:test :core:rust-core:testDebugUnitTest` pass in CI. Re-run locally with `--rerun --no-build-cache`: **12 / 12**, 0 failures. These run on a desktop JVM and do not prove Android runtime.
+* **Android instrumentation:** **28 / 28 on x86_64 emulators, 4 KB and 16 KB pages, run locally (§0.3).** CI has no emulator job, so instrumentation has **no CI evidence**.
+* **APK:** `:app:assembleDebug` BUILD SUCCESSFUL in CI and locally (§0.1, §0.2).
+
+### 0A.3 Fuzzing — libFuzzer verified for one commit [E]
+
+| Run | Trigger | Result |
+|---|---|---|
+| 51549604966 | push, 60 s per target | all 3 targets passed (smoke test) |
+| 51550293837 | `workflow_dispatch`, 300 s | **`gpx_parse` failed after about 8 s**; `match_trace` and `numeric_surface` passed |
+| 51556350478 | `workflow_dispatch`, 300 s, commit `aed94adc` | **all 3 targets passed** |
+
+* **The failure was a harness defect, not an importer bug.** The harness asserted `again.len() == track.len()` after a GPX round trip (`fuzz/src/lib.rs:61`, 11 vs 12). The importer keeps a `<rte>` as-is but runs a recorded `<trk>` through the teleport (placeholder) filter, and the exporter always writes a `<trk>`. A planned route containing a jump of more than 100 km therefore loses that point on re-import. Rust and Swift agree on this. The crash input is kept as `fuzz/corpus/gpx_parse/roundtrip_planned_route_teleport.gpx`.
+* **Fix (commit `aed94adc`):** the harness now checks the round trip against an independent model (`expected_reimport`, `check_reimport`), with 20 regression tests in `fuzz/tests/gpx_roundtrip.rs`. No production Rust code changed.
+* **Run 51556350478, 300 s per target:**
+
+| Target | Executions | Rate | Peak RSS | Coverage |
+|---|---|---|---|---|
+| `gpx_parse` | 457 998 | 1 521 / s | 487 MB | 3 620 |
+| `match_trace` | 1 219 814 | 4 052 / s | 557 MB | 2 518 |
+| `numeric_surface` | 59 886 | 198 / s | 429 MB | 1 502 |
+
+  No crash, timeout or out-of-memory artifact. Fuzzing was run for **300 s per target on one commit**. That is a smoke-level result, not a claim of absence of defects.
+* **Superseded statements:** "libFuzzer BLOCKED" (§0.4, §10, §11, §13 R-2) is no longer true. The weekly `schedule` trigger in `rust-fuzz.yml` only fires from the default branch.
+
+### 0A.4 Swift parity — three runner-acquisition failures, then deferral
+
+| Attempt | Run | Runner label | Result |
+|---|---|---|---|
+| 1 | 51558910677, attempt 1 (`3cb32455`) | `xcode-27` | queued 15 min, then cancelled |
+| 2 | 51558910677, attempt 2 (re-run of the failed job) | `xcode-27` | queued 15 min, then cancelled |
+| 3 | 51565618048 (`9d17122b`) | `macos-26` | queued 15 min, then cancelled |
+
+* All three ended with the annotation "The job was not acquired by Runner of type hosted even after multiple attempts". **No step executed**: no Swift compilation, no simulator, no `ParityDumpTests`, no `swift.json`, no Rust comparison. The `compare` job was skipped each time.
+* Linux runners work for the same repository (Android CI above), so Actions is enabled and the workflow files are valid. The repository is public with no self-hosted runners and no Actions restriction found. The cause (macOS capacity or an account-level restriction) is not determined and is not investigated further here.
+* **Decision (2026-12-24): Swift-to-Rust parity is deferred. macOS runners are not retried at this stage.** Parity stays **NOT VERIFIED**, not PASS. The existing evidence is unchanged: Python reference vs Rust on 19 tracks (largest relative length deviation 2.47e-15), and an algorithm-by-algorithm reading of the Swift sources (§10).
+* **What was prepared and is kept:** `swift-parity.yml` (now two jobs: macOS `swift-dump` that validates `swift.json`, then Linux `compare`), set to `macos-26`, Xcode 26.6, iPhone 17 Pro (`-skipPackagePluginValidation` added). Xcode 26.6 should be able to build the project, since `codeql.yml` already builds the whole scheme with it on `macos-26`. `ParityDumpTests.swift` gained `import CoreLocation` (needed with `MemberImportVisibility`). **The dump test has never been compiled**, so a compile error there is still possible.
+* **To resume:** dispatch `swift-parity.yml` once a macOS runner is available, or run the command in the header of `ParityDumpTests.swift` on a Mac and then `cargo test -p openhikes-core --test parity_golden`. Parity may be claimed only if the compare log shows `swift golden: largest relative length deviation ...` and not `SKIPPED`.
+
+### 0A.5 Workflow cleanup
+
+* **`rust-fuzz.yml`:** the temporary `push` trigger (branch `feature/android-port`, path `.github/workflows/rust-fuzz.yml`) is removed, and with it the `github.event_name == 'push' && '60'` expression. Remaining triggers: `workflow_dispatch` (input `seconds`, default 300) and the weekly `schedule`.
+* **`swift-parity.yml`:** the temporary `push` trigger is removed. Remaining trigger: `workflow_dispatch`. The header comment now records the deferral.
+* Both files are kept. Ordinary Android commits no longer trigger fuzzing or Swift parity; `android-ci.yml` (push to `main` and `feature/**`) is unchanged.
+* **Caveat, unverified:** both workflows were registered on GitHub by their push-triggered runs. After this change no push can register them again. They should stay dispatchable from `feature/android-port` because the workflow already exists. If a dispatch is ever refused with "workflow not found", put the files on the default branch of the fork, or restore a temporary push trigger.
+
+### 0A.6 Remaining verification gaps
+
+1. Swift parity: deferred (§0A.4).
+2. ARM64 runtime (arm64-v8a, armeabi-v7a, x86) and any physical device: pending.
+3. Instrumented tests have no CI job.
+4. The running application has never exercised the Rust core (§0A.7).
+5. M-2 (a Kotlin-side size guard before `parse_gpx`) and R8/ProGuard keep rules for JNA are open (R-6).
+6. Longer fuzzing: only 300 s per target on one commit.
+
+### 0A.7 Android application startup and Rust integration (analysis only, no code changed)
+
+**Observed [E, §0.3]:** the installed APK starts and then crashes with `MapLibreConfigurationException: Using MapView requires calling MapLibre.getInstance(...)`. This was **not** re-run on an emulator in this pass.
+
+**Root cause [R]:** `grep` finds no call to `MapLibre.getInstance` anywhere under `android/`. `MapScreen.kt` creates `MapView(context)` inside `AndroidView { factory }`, and `MainActivity` composes it on the first frame, so the first composition throws. `OpenHikesApplication.onCreate()` only builds the Room database. MapLibre 11.5.1 has `MapLibre.getInstance(Context)` (checked in the SDK's `classes.jar`), which is the call the crash message asks for.
+
+**Further defects on the path to a working map [R]:**
+
+| # | Finding | Effect |
+|---|---|---|
+| 1 | `MapView` lifecycle is not forwarded (`onCreate`, `onStart`, `onResume`, `onPause`, `onStop`, `onDestroy`, `onLowMemory`; all exist on the SDK's `MapView`) | After fix 1, the view is created but the map does not render reliably, and native resources are not released |
+| 2 | The style is a remote demo style (`demotiles.maplibre.org`) | Needs network. It shows a map, not a hiking map |
+| 3 | No runtime permission request for location or notifications | Tapping Record calls `startService`, and the service calls `startForeground(..., TYPE_LOCATION)` without a granted location permission. It throws `SecurityException` on Android 14 or later. This is a second crash path, reached only on Record |
+| 4 | `LocationTrackingService` never updates its `distanceMeters` / `elapsedSeconds` flows (a comment says "Update live stats") | The recorder HUD stays at 0 |
+
+**Rust integration state [R]:**
+
+* `:app` depends on `:core:rust-core`, and the APK contains `libopenhikes_ffi.so` and JNA for all four ABIs (§0.2).
+* **No application code references `OpenHikesCoreBridge`** or any `app.openhikes.core.rust.ffi` symbol. `LocationTrackingService`, `MainActivity` and the feature modules use only the Kotlin `:core:model` implementations (`Geodesy`, `AutoPauseWatch`, `TrackJournal`).
+* There are **no Kotlin repository classes** over Rust. The Rust core exposes functions (`parse_gpx`, `write_gpx`, `route_statistics`, `simplify_rdp`, `decimate`, ...) and three handles (`RouteProfileHandle`, `WatchTrackerHandle`, `TrailGraphIndex`). `OpenHikesCoreBridge` wraps only `calculateDistance`, `projectToMercator` and `simplifyCoordinates`.
+* `:core:location` and the feature modules do not depend on `:core:rust-core`.
+* There is no app-level instrumented test.
+
+**Minimum changes for Step 14 (proposed, not authorized, not implemented):**
+
+1. `:feature:map` gets a small initializer that calls `MapLibre.getInstance(context.applicationContext)`. `OpenHikesApplication.onCreate()` calls it before anything else. `:app` already depends on `:feature:map`, so MapLibre stays encapsulated there.
+2. `MapScreen` forwards the host lifecycle to the `MapView` (a `DisposableEffect` with a `LifecycleEventObserver`). This needs `androidx.lifecycle:lifecycle-runtime-compose` (lifecycle 2.8.7 is already in the version catalog; it needs a new library entry).
+3. `OpenHikesApplication` touches `OpenHikesCoreBridge.isUsingNative` once and logs `native=<bool> version=<coreVersion()>`. `:app` already depends on `:core:rust-core`.
+4. One real call path from the running app into Rust: `LocationTrackingService` computes the live distance with `OpenHikesCoreBridge.calculateDistance` (and fills `distanceMeters` / `elapsedSeconds`). This needs `:core:location` to depend on `:core:rust-core`.
+5. Request the location and notification permissions before starting the service (fixes finding 3).
+6. An app-level instrumented smoke test (`ActivityScenario<MainActivity>`).
+
+**Acceptance criteria:**
+
+| # | Criterion | Evidence required |
+|---|---|---|
+| A1 | `:app:assembleDebug` succeeds; `:core:model:test`, `:core:rust-core:testDebugUnitTest`, `cargo test --workspace` unchanged and green | local and CI logs |
+| A2 | The app starts on an x86_64 emulator with no crash within 10 s | `adb logcat` has no `FATAL EXCEPTION`; `dumpsys activity` shows `MainActivity` resumed |
+| A3 | A `MapView` is created and the style loads (`onDidFinishLoadingStyle`) | a screenshot **and** a log or test assertion; a screenshot alone does not count |
+| A4 | The running app logs `native=true` and a non-empty core version, from the real `libopenhikes_ffi.so` | logcat line from the app process |
+| A5 | A Rust-backed value reaches the UI or service from the running app (live distance from `calculateDistance`) | instrumented test assertion on the real device or emulator |
+| A6 | Tapping Record without permission does not crash; with permission the service starts | instrumented test or manual log |
+| A7 | The smoke test passes on a 4 KB and a 16 KB page emulator | test reports |
+| A8 | No Swift file, no Rust algorithm and no parity or fuzz test is changed | `git diff --stat` |
+
+Runtime verification is claimed only when A2 to A5 have actually run on an emulator or device. As of this report **the application has not been launched successfully**.
+
+**Proposed Step 14 sequence:** (1) MapLibre initializer plus lifecycle forwarding; (2) launch on the x86_64 emulator and capture logcat (A2, A3); (3) bridge touch-point and log (A4); (4) permissions flow (A6); (5) service live distance through the bridge (A5); (6) app-level smoke test on both page-size emulators (A7); (7) update this report and run CI. ARM64 stays pending until an arm64 target exists.
+
+
 ## 0. Completion pass (2026-12-24): remaining Step 13 blockers
 
 Machine as above; Rust through `cargo +stable-x86_64-pc-windows-gnu`; Gradle with `-Popenhikes.rust.toolchain=stable-x86_64-pc-windows-gnu -Popenhikes.rust.profile=release`. Nothing was committed or pushed; no remote workflow was triggered.
+
+### 0.0 Linux CI verification (2026-12-24) — **Android CI: PASS [E]**
+
+Source: `gh run view 51546091381 --repo sahyadrix/OpenHikes` (read-only; nothing dispatched).
+
+| Item | Value |
+|---|---|
+| Run | [51546091381](https://github.com/sahyadrix/OpenHikes/actions/runs/51546091381), workflow `Android CI`, event `push` |
+| Ref / commit | `feature/android-port` / `5f4a341603178397fa3557947c9e761b10eddac3` (equals the current remote head) |
+| Started / finished | 2026-12-24 08:30:52Z / 08:37:44Z, conclusion **success** |
+| Runner | `ubuntu-latest` (both jobs) |
+
+**Job `Rust core (test, lint, fuzz replay, Android build)` — success.** Pinned toolchain install, `fmt`, `clippy`, `cargo test --locked --workspace`, fuzz corpus replay, NDK install, `libopenhikes_ffi.so` for 4 ABIs plus Kotlin bindings, artifact upload. Test binaries (from the log): 158 + 15 + 13 + 3 + 24 + 14 + 5 = **232 passed, 0 failed**; fuzz replay **5 passed** in 5.85 s. This is the same 232 / 5 as the local Windows run (§0.7).
+
+**Job `Android Build & Unit Tests` — success.** JDK 17, Gradle, pinned Rust, NDK, `:core:model:test :core:rust-core:test` (BUILD SUCCESSFUL, 4m 12s), `assembleDebug` (BUILD SUCCESSFUL, 1m 38s), APK ABI/JNA presence check, APK upload. The failure-report upload step was skipped, as intended.
+
+This closes **R-5** (debug-profile Rust build on Linux) and **R-7** (`build-android.sh` ran on Linux, through Gradle's `buildRustDebug` / `buildRustRelease`). It also gives Linux evidence for the packaging check in §0.2.
+
+Warnings in the run, none failing it: `ktlint` not found (generated `openhikes_ffi.kt` is not auto-formatted); Gradle home cache restore returned HTTP 400 (cold cache); `setup-java@v4` deprecated; Node 20 actions forced onto Node 24; `rustup` "auto-installation is deprecated". `android-ci.yml` uses tag-pinned actions (`@v4`, `@v3`), while the repository's other workflows pin full commit SHAs.
+
+**Not covered by this run:** Swift parity, libFuzzer fuzzing, instrumented tests (no emulator job), arm64 runtime.
+
+### 0.0.1 Pre-dispatch review of the remaining workflows (read-only, 2026-12-24)
+
+*Historical. The registration question was settled by temporary push triggers and `rust-fuzz.yml` has since run (§0A.3); `swift-parity.yml` could not get a macOS runner (§0A.4); the triggers are removed (§0A.5). The runner name and statuses in the table below are as they were at the time.*
+
+| | `swift-parity.yml` | `rust-fuzz.yml` |
+|---|---|---|
+| Status | **NOT RUN — READY only once the registration and runner questions below are settled** | **NOT RUN — READY to dispatch once registered** |
+| Triggers | `workflow_dispatch` only | `workflow_dispatch` (input `seconds`, default 300) and weekly cron `0 3 * * 0` |
+| Runner | `xcode-27` (preview macOS image label, also used by `ci.yml` and `testflight.yml`) | `ubuntu-latest` |
+| Registered on GitHub | **No.** Not in `gh workflow list --all` | **No.** Not in `gh workflow list --all` |
+| Files on remote | present on `feature/android-port`, absent on `main` | same |
+| Inputs it needs | `Scripts/lib/simulator.sh`, `.github/actions/verify-xcode`, `OpenHikesTests/`, `android/.../fixtures`, `parity/swift/ParityDumpTests.swift`: all present in the commit | `fuzz/Cargo.toml`, `fuzz/Cargo.lock`, `gpx.dict`, targets `gpx_parse`, `match_trace`, `numeric_surface`: all present |
+| Success criteria | `swift.json` non-empty; `parity_golden` output has `swift golden: largest relative length deviation` and no `SKIPPED` | each target runs `-max_total_time`; artifacts uploaded |
+| Secrets / permissions | `contents: read` | `contents: read` |
+
+Restrictions found:
+
+1. **Registration.** The fork's Actions API lists only `Android CI`, which has a `push` trigger and ran. A workflow whose only trigger is `workflow_dispatch` is not registered, and so cannot be dispatched, until its file is on the default branch (`main`). GitHub documents that a `workflow_dispatch` workflow must be on the default branch. `rust-fuzz.yml` is dispatchable the same way. So neither can be run from `feature/android-port` as things stand. `gh workflow run <file> --ref feature/android-port` is therefore expected to fail; it was **not** tried.
+2. **`xcode-27` runner.** The fork has **0 self-hosted runners**. `xcode-27` therefore has to be a GitHub-hosted label the fork's account can use. `ci.yml` calls it a preview image that can be unstable and slow to get a machine. The one successful upstream `ci.yml` run inspected had every `xcode-27` job skipped, and a scan of the last 30 upstream runs found no `xcode-27` job that had been assigned a runner, so availability **for this fork is not verified**. If no machine is ever assigned, the job waits in the queue (`timeout-minutes` counts execution, not queueing) and must be cancelled by hand. The pinned `Xcode_27.2` path and the simulator `iPhone 18 Pro` are checked by `verify-xcode` and `Scripts/lib/simulator.sh` at run time.
+3. **`rust-fuzz.yml` cron** runs only from the default branch, so it will not fire from the feature branch. It is also a public-fork schedule: GitHub disables scheduled workflows in forks until enabled.
+4. **`rust-fuzz.yml`** installs `cargo-fuzz` from source each run (minutes of the 30-minute budget); 300 s per target leaves room. `fail-fast: false`, so one target's finding does not hide the others.
+5. `swift-parity.yml` copies `ParityDumpTests.swift` into `OpenHikesTests/Hikes/` on the runner only. The original Swift sources are not modified in the repository.
+
+Safest execution path (nothing has been done yet; each step needs explicit authorization): see "Recommended next actions" in the hand-off for this pass. In short, put **only** `rust-fuzz.yml` and `swift-parity.yml` on a throw-away branch off `main` of the fork (or open the PR against the fork's own `main` without merging), so that they register, dispatch them with `--ref feature/android-port`, and never merge the throw-away branch.
 
 ### 0.1 Task 1 — `:app:assembleDebug` — **PASS [E]**
 
@@ -63,16 +241,16 @@ Covered by those 28 tests: native library load and UniFFI handshake, `isUsingNat
 * **Executed instead (regression replay, not fuzzing):** `cargo +stable-x86_64-pc-windows-gnu test --locked --no-default-features --release` in `native/fuzz`: exit 0, **5 / 5** replay tests in 12.26 s, after the new target code (seed corpus, 4 000 mutated GPX inputs, 3 000 random GPX inputs, 3 000 structured matching/routing inputs, 3 000 structured numeric inputs).
 * **CI workflow added:** `.github/workflows/rust-fuzz.yml` (manual and weekly, ubuntu, nightly, `cargo fuzz run <target> -- -max_total_time=<s, default 300> -rss_limit_mb=2048 -max_len=65536 -timeout=10`, one job per target, artifacts and log uploaded). **Never run; its commands are unverified.**
 
-### 0.5 Task 5 — Swift parity — **BLOCKED**
+### 0.5 Task 5 — Swift parity — **BLOCKED** — *now DEFERRED, NOT VERIFIED (§0A.4)*
 
 * No macOS, no Swift toolchain. `swift.json` does not exist and was not fabricated. **Swift parity is not claimed.**
 * **Format check (by reading, [R]):** every key `ParityDumpTests.swift` writes (`producer`, `fixtures[*].refused|tracks[*].{points, distance_meters, name, start, duration, moving_duration, low, high, gain, loss, average_mps, moving_average_mps, max_mps, leg_distances_first_20, rdp_kept, decimated_180, profile.{total_distance_meters, sample_count, middle, nearest_to_last}}`, `scenarios.{distance_cases, matching.{matched_trail_name, leg_count, points}}`) is read by `swift_golden_agrees_with_the_core` in `parity_golden.rs` with the same name and JSON type; a null `matched_trail_name` maps to `as_str() == None`. The Swift symbols it calls (`GPXImport.loadAll`, `HikeRouteStatistics`, `CommunityRouteOutline.simplify`, `decimatedIndices`, `RouteProfile`, `RouteGeometry.distanceMeters`, `TrailGraph(points:ways:)`, `FixtureWay`, `TrailMatcher.match(points:graph:)`) all exist in the repository with matching labels. **Neither the Swift file nor the Swift→Rust path has been compiled or executed.**
 * **Defect fixed:** the documented command passed `OPENHIKES_FIXTURES` / `OPENHIKES_PARITY_OUT` to `xcodebuild` unprefixed, which does not reach the test process. They must be `TEST_RUNNER_OPENHIKES_FIXTURES` / `TEST_RUNNER_OPENHIKES_PARITY_OUT`. Corrected in `ParityDumpTests.swift` (header comment) and `docs/NUMERICAL_DIFFERENCES.md`.
 * **CI workflow added:** `.github/workflows/swift-parity.yml` (manual, runner label `xcode-27` as used by `ci.yml`): copies the test into `OpenHikesTests/Hikes/`, runs `dump()`, **fails if `swift.json` is missing** (the Rust test otherwise returns success when it is absent), runs `parity_golden -- --nocapture`, **fails on `SKIPPED`**, uploads `swift.json`. **Never run.**
 
-### 0.6 Task 6 — GitHub Actions — **UNVERIFIED (not run)**
+### 0.6 Task 6 — GitHub Actions — **`android-ci.yml` PASS (run 51546091381, §0.0); `swift-parity.yml` and `rust-fuzz.yml` NOT RUN**
 
-Reviewed `.github/workflows/android-ci.yml` by reading; YAML of all three workflows parses. Not executed: pushing or dispatching needs your authorization, and the `gh` workflow was not used.
+Written before the first run; kept as the original review. `android-ci.yml` has since executed successfully on Linux (§0.0). The two manual workflows have not executed.
 
 | Item | Status |
 |---|---|
@@ -102,9 +280,9 @@ Reviewed `.github/workflows/android-ci.yml` by reading; YAML of all three workfl
 | 16 KB compatibility | §0.2, §0.3 | **PASS** for Rust, JNA, MapLibre-64-bit and AndroidX libs (ELF + `zipalign -P 16` + runtime on a 16 KB kernel, x86_64); arm64 not run; third-party `libmaplibre.so` 32-bit is 4 KB |
 | Swift parity | — | **BLOCKED** |
 | Fuzzing | — | **BLOCKED** (replay only) |
-| GitHub Actions execution | — | **NOT RUN** |
+| GitHub Actions execution | run 51546091381 | **`Android CI` PASS (both jobs, Linux)**; `swift-parity.yml` and `rust-fuzz.yml` **NOT RUN** |
 
-Verdict of this pass: **Step 13 is NOT COMPLETE.** Mandatory items still unverified: Swift parity (R-1), libFuzzer fuzzing (R-2), arm64 runtime (R-3), CI execution (R-5, R-7). The Room/app-APK blocker (R-4) is closed.
+Verdict of this pass: **Step 13 is NOT COMPLETE.** Mandatory items still unverified: Swift parity (R-1), libFuzzer fuzzing (R-2), arm64 runtime (R-3). The Room/app-APK blocker (R-4) and, since the Linux CI run (§0.0), R-5 and R-7 are closed.
 
 ---
 
@@ -292,13 +470,13 @@ The same benchmarks differ by up to ~60 % from the earlier audit's run (`match_t
 
 | ID | Status | Item | Needed to close |
 |---|---|---|---|
-| R-1 | BLOCKED | Swift functional parity (no `swift.json`) | A Mac with Xcode; run `ParityDumpTests`, then `parity_golden` |
-| R-2 | BLOCKED | Coverage-guided fuzzing | Linux/macOS with nightly `cargo fuzz` |
-| R-3 | Open | arm64-v8a / armeabi-v7a / x86 runtime; physical-device run | An arm64 device or emulator image; the instrumented suite is ready |
+| R-1 | **DEFERRED, NOT VERIFIED (§0A.4)** | Swift functional parity (no `swift.json`); three macOS runner acquisitions failed | A Mac with Xcode, or an available hosted macOS runner; run `ParityDumpTests`, then `parity_golden` |
+| R-2 | **Closed for one commit (§0A.3)** | Coverage-guided fuzzing | Run 51556350478: 3 targets × 300 s passed on `aed94adc`. Longer runs remain optional |
+| R-3 | Open (**PENDING**) | arm64-v8a / armeabi-v7a / x86 runtime; physical-device run | An arm64 device or emulator image; the instrumented suite is ready |
 | R-4 | **Closed (§0.1)** | `:app:assembleDebug` failed because `:core:database` hid `room-runtime` behind `implementation` | Fixed with `api(libs.androidx.room.runtime)`; app APK inspected in §0.2 |
-| R-5 | Open | Debug-profile Rust build not possible on this Windows host | Linux CI or a full mingw `dlltool`; CI job was edited but **never run** |
+| R-5 | **Closed (§0.0)** | Debug-profile Rust build not possible on this Windows host | Linux CI run 51546091381 built debug and release on `ubuntu-latest` |
 | R-6 | Open | M-2 Kotlin-side size guard; ProGuard/R8 keep rules for JNA | Step 14 / app integration |
-| R-7 | Open | `build-android.sh` (bash) is untested here | Run it once on Linux/macOS |
+| R-7 | **Closed (§0.0)** | `build-android.sh` (bash) was untested | Ran on Linux in run 51546091381 (both jobs) |
 | R-8 | Note | `OpenHikes/AGENTS.md` shows as modified (2 000+ lines replaced by a 4.8 KB file identical to `c:\IBM_Bob\AGENTS.md`), written before this work and not touched by it. `git checkout -- AGENTS.md` inside `OpenHikes` restores it if unintended | User decision |
 
 ## 14. Side effects and cleanup

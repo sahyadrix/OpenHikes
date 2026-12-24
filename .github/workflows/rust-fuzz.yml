@@ -1,16 +1,8 @@
 name: Rust core fuzzing
 
-# Bounded coverage-guided fuzzing (libFuzzer) of the Rust core. NOT YET RUN: libFuzzer
-# does not build on the Windows machine the core was developed on. Manual and weekly.
+# Bounded coverage-guided fuzzing (libFuzzer) of the Rust core. Manual and weekly; it never
+# runs on push. Verified once: run 51556350478 (3 targets x 300 s, all passed).
 on:
-  # TEMPORARY smoke-test trigger: a workflow with only workflow_dispatch is not registered
-  # until it is on the default branch. This push runs it once, with 60 s per target, when
-  # this file changes on the feature branch. Remove it before this reaches main.
-  push:
-    branches:
-      - feature/android-port
-    paths:
-      - .github/workflows/rust-fuzz.yml
   workflow_dispatch:
     inputs:
       seconds:
@@ -50,7 +42,7 @@ jobs:
       # -timeout bounds a single input (a hang is a finding).
       - name: Fuzz
         env:
-          SECONDS_PER_TARGET: ${{ github.event_name == 'push' && '60' || github.event.inputs.seconds || '300' }}
+          SECONDS_PER_TARGET: ${{ github.event.inputs.seconds || '300' }}
           TARGET: ${{ matrix.target }}
         run: |
           set -o pipefail
@@ -75,7 +67,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
         env:
           TARGET: ${{ matrix.target }}
-          SECONDS_PER_TARGET: ${{ github.event_name == 'push' && '60' || github.event.inputs.seconds || '300' }}
+          SECONDS_PER_TARGET: ${{ github.event.inputs.seconds || '300' }}
 
       - name: Upload findings and log
         if: always()

@@ -2,16 +2,11 @@ name: Swift parity (Rust core)
 
 # Generates real Swift output with ParityDumpTests (macOS job), then compares the Rust core
 # to it (Linux job, the same pinned toolchain Android CI uses).
-# NOT YET RUN. Parity may be claimed only when both jobs are green AND the log of the compare
-# step shows "swift golden: largest relative length deviation ..." rather than "SKIPPED".
-#
-# TEMPORARY push trigger: a workflow_dispatch-only workflow is not registered until its file
-# is on the default branch, or until it has run once. This push trigger (this branch, this file
-# only) lets the first run register it. Remove it, in its own commit, before this reaches main.
+# NEVER SUCCESSFULLY RUN: DEFERRED. GitHub never assigned a hosted macOS runner (xcode-27 twice,
+# macos-26 once; runs 51558910677 and 51565618048). Manual only; it never runs on push.
+# Parity may be claimed only when both jobs are green AND the log of the compare step
+# shows "swift golden: largest relative length deviation ..." rather than "SKIPPED".
 on:
-  push:
-    branches: [feature/android-port]
-    paths: [.github/workflows/swift-parity.yml]
   workflow_dispatch:
 
 permissions:
