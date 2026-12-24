@@ -26,6 +26,7 @@
 //  line is a plain read of a value the app already computes.
 //
 
+import CoreLocation
 import Foundation
 @testable import OpenHikes
 import OpenHikesData

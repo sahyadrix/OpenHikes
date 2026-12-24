@@ -1,10 +1,17 @@
 name: Swift parity (Rust core)
 
-# Generates real Swift output with ParityDumpTests and compares the Rust core to it.
-# Manual only: it needs a macOS runner with the pinned Xcode. NOT YET RUN.
-# Parity may be claimed only when this job is green AND the log of the compare step
-# shows "swift golden: largest relative length deviation ..." rather than "SKIPPED".
+# Generates real Swift output with ParityDumpTests (macOS job), then compares the Rust core
+# to it (Linux job, the same pinned toolchain Android CI uses).
+# NOT YET RUN. Parity may be claimed only when both jobs are green AND the log of the compare
+# step shows "swift golden: largest relative length deviation ..." rather than "SKIPPED".
+#
+# TEMPORARY push trigger: a workflow_dispatch-only workflow is not registered until its file
+# is on the default branch, or until it has run once. This push trigger (this branch, this file
+# only) lets the first run register it. Remove it, in its own commit, before this reaches main.
 on:
+  push:
+    branches: [feature/android-port]
+    paths: [.github/workflows/swift-parity.yml]
   workflow_dispatch:
 
 permissions:
@@ -13,10 +20,11 @@ permissions:
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   IOS_SIMULATOR: iPhone 18 Pro
+  GOLDEN: android/core/rust-core/native/parity/golden/swift.json
 
 jobs:
-  swift-parity:
-    name: Swift output vs Rust core
+  swift-dump:
+    name: Dump Swift's results (macOS, Xcode 27.2)
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -46,7 +54,7 @@ jobs:
       - name: Dump Swift's results
         env:
           TEST_RUNNER_OPENHIKES_FIXTURES: ${{ github.workspace }}/android/core/rust-core/native/fixtures
-          TEST_RUNNER_OPENHIKES_PARITY_OUT: ${{ github.workspace }}/android/core/rust-core/native/parity/golden/swift.json
+          TEST_RUNNER_OPENHIKES_PARITY_OUT: ${{ github.workspace }}/${{ env.GOLDEN }}
         run: |
           set -o pipefail
           xcodebuild test -project OpenHikes.xcodeproj -scheme OpenHikes \
@@ -56,28 +64,76 @@ jobs:
             | xcbeautify --renderer github-actions --disable-logging
 
       # The Rust test returns success when swift.json is absent, so absence must fail here.
-      - name: Require the dump
-        run: test -s android/core/rust-core/native/parity/golden/swift.json
-
-      - name: Install the pinned Rust toolchain
-        working-directory: android/core/rust-core/native
-        run: rustup show active-toolchain || rustup toolchain install
-
-      - name: Compare the Rust core with Swift's output
-        working-directory: android/core/rust-core/native
+      - name: Require a complete dump
         run: |
-          set -o pipefail
-          cargo test --locked -p openhikes-core --test parity_golden -- --nocapture | tee parity.log
-          if grep -q SKIPPED parity.log; then echo "swift.json was not read"; exit 1; fi
-          grep -q "swift golden: largest relative length deviation" parity.log
+          test -s "$GOLDEN"
+          python3 - <<'PY'
+          import json, os
+          doc = json.load(open(os.environ["GOLDEN"], encoding="utf-8"))
+          assert doc["producer"] == "swift", doc.get("producer")
+          fixtures = doc["fixtures"]
+          refused = sorted(k for k, v in fixtures.items() if "refused" in v)
+          tracks = sum(len(v.get("tracks", [])) for v in fixtures.values())
+          print(f"fixtures={len(fixtures)} refused={len(refused)} tracks={tracks}")
+          print("refused by Swift:", refused)
+          assert len(fixtures) >= 15, "too few fixtures dumped"
+          assert tracks >= 15, "too few tracks dumped"
+          assert len(doc["scenarios"]["distance_cases"]) == 5
+          assert doc["scenarios"]["matching"]["points"], "matching scenario produced no points"
+          PY
 
       - name: Upload the Swift output
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: swift-parity-golden
-          path: |
-            android/core/rust-core/native/parity/golden/swift.json
-            android/core/rust-core/native/parity.log
+          path: ${{ env.GOLDEN }}
+          if-no-files-found: error
+          retention-days: 14
+
+  compare:
+    name: Rust core vs Swift output (Linux)
+    needs: swift-dump
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android/core/rust-core/native
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Fetch the Swift output
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: swift-parity-golden
+          path: android/core/rust-core/native/parity/golden
+
+      - name: Install the pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Compare the Rust core with Swift's output
+        run: |
+          set -o pipefail
+          test -s parity/golden/swift.json
+          cargo test --locked -p openhikes-core --test parity_golden -- --nocapture | tee parity.log
+          if grep -q SKIPPED parity.log; then echo "swift.json was not read"; exit 1; fi
+          grep -q "swift golden: largest relative length deviation" parity.log
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '### Swift parity'
+            echo '```'
+            grep -E "swift golden|python reference|SKIPPED|test result" parity.log || echo "no comparison output"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the comparison log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: swift-parity-log
+          path: android/core/rust-core/native/parity.log
           if-no-files-found: warn
           retention-days: 14
