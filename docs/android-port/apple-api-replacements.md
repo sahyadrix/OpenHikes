@@ -1,6 +1,13 @@
 # OpenHikes Android & Wear OS Port: Apple API Replacements
 
-This document provides a comprehensive, 1:1 replacement dictionary for all Apple-specific APIs used across the iOS, iPadOS, and watchOS targets of OpenHikes.
+| | |
+|---|---|
+| **Repository** | `sahyadrix/OpenHikes` (fork of `ZsomborRajki/OpenHikes`, remote `upstream`) |
+| **Branch** | `feature/android-port` |
+| **Status** | API mapping reference (design targets with as-built Step 14C status notes) |
+| **Last Reconciled** | 2026-12-24 |
+
+> **Design & Mapping Reference**: This document maps Apple platform frameworks to their Android equivalents. Items marked **(As Built)** reflect implemented code in Steps 13–14C; items marked **(Target)** represent planned replacements for future milestones. See [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`feature-parity-matrix.md`](feature-parity-matrix.md) for current status.
 
 ---
 
@@ -26,10 +33,10 @@ graph LR
     subgraph Android & Wear OS Replacements
         B1[Jetpack Compose & Material 3]
         B2[Jetpack Room SQLite]
-        B3[FusedLocationProviderClient + FGS]
+        B3[LocationManager / FGS]
         B4[MapLibre Native Android SDK]
         B5[Health Connect & Wear Health Services]
-        B6[Ongoing Notification & MediaStyle]
+        B6[Ongoing Notification]
         B7[Jetpack Glance AppWidgets]
         B8[Wearable Data Layer API]
         B9[Compose Balloon / Coachmark]
@@ -58,96 +65,86 @@ graph LR
 
 ### 2.1 UI & Presentation (SwiftUI to Jetpack Compose)
 
-| Apple SwiftUI API | Android Jetpack Compose Replacement | Implementation Notes |
+| Apple SwiftUI API | Android Jetpack Compose Replacement | Implementation Status |
 |---|---|---|
-| `View` / `body` | `@Composable fun ...()` | Declarative UI unit |
-| `@State`, `@Binding` | `remember { mutableStateOf() }`, `State<T>`, callbacks | Standard Compose state hoisting |
-| `@Observable` / `@Environment` | `StateFlow<T>`, `CompositionLocalProvider` | ViewModels emit `StateFlow`, injected via Hilt/Koin |
-| `NavigationStack` / `NavigationPath` | Jetpack `NavigationCompose` (`NavHost`, `NavBackStackEntry`) | Type-safe navigation routes |
-| `.sheet(isPresented:)` | `ModalBottomSheet` (Material 3) | Bottom sheet for `MapSheet` |
-| `MapSidePanel` / adaptive sheet | `SupportingPaneScaffold` / `ListDetailPaneScaffold` | Jetpack Compose Adaptive layouts |
-| `GeometryReader` | `BoxWithConstraints` / `Modifier.onGloballyPositioned` | Window size & bounds inspection |
-| `Canvas` / `Path` | `androidx.compose.foundation.Canvas`, `androidx.compose.ui.graphics.Path` | Route profile & elevation rendering |
-| `Text(timerInterval:)` | Custom Compose chronometer or `LaunchedEffect(Unit)` tick | Active elapsed time ticker |
-| `.safeAreaInset(edge:)` | `WindowInsets.systemBars`, `WindowInsets.safeDrawing` | Edge-to-edge layout padding |
-| `UIVisualEffectView` / `MapGlass` | `Modifier.blur(radius)` or Material 3 Surface with alpha | Frosted glass look on map controls |
+| `View` / `body` | `@Composable fun ...()` | **As Built**: Full Compose UI shell |
+| `@State`, `@Binding` | `remember { mutableStateOf() }`, `State<T>`, callbacks | **As Built**: Standard Compose state hoisting |
+| `@Observable` / `@Environment` | `StateFlow<T>`, `CompositionLocalProvider` | **As Built**: `StateFlow` in ViewModels and Controllers |
+| `NavigationStack` / `NavigationPath` | Jetpack `NavigationCompose` (`NavHost`, `NavBackStackEntry`) | **Target**: `MainActivity` holds root screen scaffolds |
+| `.sheet(isPresented:)` | `ModalBottomSheet` (Material 3) / `BottomSheetScaffold` | **As Built**: `BottomSheetScaffold` (`MapSheet`) on phones |
+| `MapSidePanel` / adaptive sheet | Split-screen Row layout with window size classes | **As Built**: `MapSidePanel` layout for expanded/tablets |
+| `GeometryReader` | `BoxWithConstraints` / `Modifier.onGloballyPositioned` | **As Built**: Window size calculation |
+| `Canvas` / `Path` | `androidx.compose.foundation.Canvas`, `Path` | **As Built**: `HikeDetailScreen` elevation chart |
+| `Text(timerInterval:)` | `RecordingController` `elapsedRealtimeMs` StateFlow | **As Built**: Live chronometer in `RecorderHud` |
+| `.safeAreaInset(edge:)` | `WindowInsets.systemBars`, `Scaffold` `innerPadding` | **As Built**: Edge-to-edge layout padding |
+| `UIVisualEffectView` / `MapGlass` | `Modifier.liquidGlass()` | **As Built**: Custom frosted glass styling in `:core:designsystem` |
 
 ---
 
 ### 2.2 Persistence & Database (SwiftData to Room)
 
-| Apple SwiftData API | Android Room / SQLite Replacement | Implementation Notes |
+| Apple SwiftData API | Android Room / SQLite Replacement | Implementation Status |
 |---|---|---|
-| `@Model class Hike` | `@Entity(tableName = "hikes") data class HikeEntity` | Room table mapping |
-| `@Attribute(.unique) var id: UUID` | `@PrimaryKey val id: String` | String UUID primary key |
-| `@Relationship(deleteRule: .cascade)` | `@ForeignKey(onDelete = CASCADE)` | Relational foreign key enforcement |
-| `@Attribute(.externalStorage)` | File-based storage + file path column | Polylines saved as compressed binary files |
-| `ModelContainer.openHikes(...)` | `Room.databaseBuilder(context, AppDatabase::class.java, "openhikes.db")` | Room database instantiation |
-| `@Query var hikes: [Hike]` | `@Dao fun getHikes(): Flow<List<HikeEntity>>` | Reactive database streams |
-| `modelContext.insert(hike)` | `@Insert(onConflict = REPLACE) suspend fun insert(hike: HikeEntity)` | Asynchronous Room DAO operations |
-| `modelContext.delete(hike)` | `@Delete suspend fun delete(hike: HikeEntity)` | Cascading entity deletion |
+| `@Model class Hike` | `@Entity(tableName = "hikes") data class HikeEntity` | **As Built**: `OpenHikesDatabase` v2 |
+| `@Attribute(.unique) var id: UUID` | `@PrimaryKey val id: String` | **As Built**: UUID string primary keys |
+| `@Relationship(deleteRule: .cascade)` | `@ForeignKey(onDelete = CASCADE)` | **As Built**: `recording_points` cascade to `recording_sessions` |
+| `ModelContainer.openHikes(...)` | `OpenHikesDatabase` v2 with `MIGRATION_1_2` | **As Built**: Application-scoped Room singleton |
+| `@Query var hikes: [Hike]` | `@Dao fun getAllHikes(): Flow<List<HikeEntity>>` | **As Built**: Reactive DAO Flow |
+| `modelContext.insert(hike)` | `@Insert(onConflict = REPLACE) suspend fun insert(...)` | **As Built**: Coroutine DAO operations |
+| `modelContext.delete(hike)` | `@Delete suspend fun deleteHikeById(id: String)` | **As Built**: Room DAO deletion |
 
 ---
 
-### 2.3 Location & Background Tracking (CoreLocation to FusedLocation)
+### 2.3 Location & Background Tracking (CoreLocation to LocationManager)
 
-| Apple CoreLocation API | Android Location Replacement | Implementation Notes |
+| Apple CoreLocation API | Android Location Replacement | Implementation Status |
 |---|---|---|
-| `CLLocationManager` | `LocationServices.getFusedLocationProviderClient(context)` | High-accuracy Google Play Location API |
-| `CLBackgroundActivitySession` | **Foreground Service** with `ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION` | Mandatory ongoing notification |
-| `showsBackgroundLocationIndicator` | Ongoing system status bar icon for Foreground Service | Automatic in Android |
-| `didUpdateLocations` delegate | `LocationCallback.onLocationResult(LocationResult)` | Delivered on worker thread Coroutine |
-| `CLLocation.coordinate` | `Location.latitude`, `Location.longitude` | Geodetic coordinates |
-| `CLLocation.altitude` | `Location.altitude` | WGS84 ellipsoidal height |
-| `CLLocation.course` / `heading` | `Location.bearing` + `SensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)` | Compass orientation |
-| `CLLocation.speed` / `speedAccuracy` | `Location.speed`, `Location.speedAccuracyMetersPerSecond` | Velocity estimates |
+| `CLLocationManager` | Android AOSP `LocationManager` (`GPS_PROVIDER`) | **As Built**: De-Googled `LocationEngine` |
+| `CLBackgroundActivitySession` | `LocationTrackingService` (`FOREGROUND_SERVICE_TYPE_LOCATION`) | **As Built**: Persistent Foreground Service |
+| `showsBackgroundLocationIndicator` | Foreground Service Ongoing Notification | **As Built**: Required for continuous capture |
+| `didUpdateLocations` delegate | `LocationListener.onLocationChanged(Location)` | **As Built**: Processed via Coroutines in `RecordingController` |
+| `CLLocation.coordinate` | `Location.latitude`, `Location.longitude` (`GeoCoordinate`) | **As Built**: Domain coordinates |
+| `CLLocation.altitude` | `Location.altitude` | **As Built**: Ellipsoidal height |
+| `CLLocation.speed` / `speedAccuracy` | `Location.speed`, `Location.speedAccuracyMetersPerSecond` | **As Built**: Evaluated in `RecordingFixPolicy` |
 
 ---
 
 ### 2.4 Map & Overlays (MapKit to MapLibre Native)
 
-| Apple MapKit API | Android MapLibre Native Replacement | Implementation Notes |
+| Apple MapKit API | Android MapLibre Native Replacement | Implementation Status |
 |---|---|---|
-| `MKMapView` | `org.maplibre.android.maps.MapView` | OpenGL / Vulkan based native map |
-| `MKPolyline` / `MKPolylineRenderer` | `LineLayer` + `GeoJsonSource` | GPU-accelerated polyline rendering |
-| `MKOverlayRenderer` (Custom Tiles) | `RasterLayer` + Custom `TileSet` or `LocalTileServer` | Custom tile provider integration |
-| `MKAnnotationView` / `MKPointAnnotation` | `SymbolLayer` or Compose Map Marker overlay | Waypoint pins & bubble annotations |
-| `MKLocalSearch` / `MKLocalSearchCompleter` | **Nominatim OSM Geocoding API** or MapLibre Geocoding API | Offline and online place search |
-| `MKCoordinateRegion` / `setRegion` | `CameraPosition`, `MapLibreMap.animateCamera(CameraUpdateFactory)` | Viewport manipulation |
+| `MKMapView` | `org.maplibre.android.maps.MapView` (`MapScreen`) | **As Built**: OpenGL vector map rendering |
+| `MKCoordinateRegion` / `setRegion` | `CameraPosition`, `MapLibreMap.animateCamera(...)` | **As Built**: `MapStateViewModel` lifecycle restoration |
+| `MKPolyline` / `MKPolylineRenderer` | MapLibre `LineLayer` + `GeoJsonSource` | **Target**: Planned for recorded track rendering |
+| `MKOverlayRenderer` (Custom Tiles) | MapLibre Style JSON vector tile sources | **As Built**: Hosted demo style |
+| `MKLocalSearch` | Nominatim / MapLibre Geocoding API | **Target**: Planned for place search |
 
 ---
 
 ### 2.5 Health & Wearable Integration (HealthKit to Health Connect & Wear Health Services)
 
-| Apple HealthKit & WatchKit API | Android Replacement | Implementation Notes |
+| Apple HealthKit & WatchKit API | Android Replacement | Implementation Status |
 |---|---|---|
-| `HKHealthStore` | `HealthConnectClient.getOrCreate(context)` | Android Phone Health Connect API |
-| `HKWorkoutSession` (Watch) | `ExerciseClient.startExerciseAsync(ExerciseConfig.HIKING)` | **Health Services for Wear OS** |
-| `HKLiveWorkoutBuilder` | `ExerciseUpdateCallback` | Real-time heart rate, calories, distance |
-| `WCSession.default.sendMessage()` | `Wearable.getMessageClient(context).sendMessage()` | Instant phone-watch IPC |
-| `WCSession.default.transferFile()` | `Wearable.getChannelClient(context).openChannel()` | High-volume GPS journal sync |
-| `WCSession.updateApplicationContext()` | `Wearable.getDataClient(context).putDataItem()` | Synced state key-value store |
+| `HKHealthStore` | `HealthConnectClient.getOrCreate(context)` | **Target**: Planned for Phase 7 |
+| `HKWorkoutSession` (Watch) | `ExerciseClient.startExerciseAsync(...)` (Health Services) | **Target**: Planned for Phase 6 |
+| `WCSession.default.sendMessage()` | `Wearable.getMessageClient(context).sendMessage()` | **Target**: Planned for Phase 6 |
 
 ---
 
 ### 2.6 Widgets, Live Activities & Quick Controls
 
-| Apple Widget & ActivityKit API | Android Replacement | Implementation Notes |
+| Apple Widget & ActivityKit API | Android Replacement | Implementation Status |
 |---|---|---|
-| `WidgetKit` (`StaticConfiguration`) | **Jetpack Glance** (`GlanceAppWidget`, `GlanceAppWidgetReceiver`) | Home screen interactive widgets |
-| `ActivityKit` (Dynamic Island / Live Activity) | **Ongoing Notification** with custom `RemoteViews` / Android 16 Rich Notifications | Lock screen and status bar persistent live HUD |
-| `AppIntent` (Control Center Control) | **Android Quick Settings Tile** (`TileService`) | Notification shade recording toggle |
-| `AppShortcutsProvider` | `ShortcutManagerCompat.addDynamicShortcuts()` | Launcher shortcuts and Assistant integration |
+| `WidgetKit` (`StaticConfiguration`) | Jetpack Glance (`GlanceAppWidget`) | **Target**: Planned for Phase 7 |
+| `ActivityKit` (Dynamic Island / Live Activity) | Ongoing Foreground Notification with custom layout | **As Built**: Live elapsed time and distance notification |
+| `AppIntent` (Control Center Control) | Android Quick Settings Tile (`TileService`) | **Target**: Planned for Phase 7 |
 
 ---
 
 ### 2.7 Sensors, Haptics & Media
 
-| Apple API | Android Replacement | Implementation Notes |
+| Apple API | Android Replacement | Implementation Status |
 |---|---|---|
-| `CMAltimeter` | `SensorManager.getDefaultSensor(Sensor.TYPE_PRESSURE)` | Barometric pressure for relative elevation |
-| `CMMotionActivityManager` | `SensorManager.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)` | Stationary sleep detection |
-| `UIImpactFeedbackGenerator` | `Vibrator.vibrate(VibrationEffect.createPredefined(CLICK))` | Haptic button taps |
-| `CoreHaptics` (Custom pattern) | `VibrationEffect.createWaveform(timings, amplitudes, -1)` | Dynamic junction alert buzzes |
-| `PHPickerViewController` | `ActivityResultContracts.PickVisualMedia()` | Privacy-preserving photo picker |
-| `ImageIO` Exif dictionary | `androidx.exifinterface.media.ExifInterface` | GPS coordinates and timestamp tagging |
+| `CMAltimeter` | `SensorManager.getDefaultSensor(Sensor.TYPE_PRESSURE)` | **Target**: Planned for relative elevation |
+| `PHPickerViewController` | `ActivityResultContracts.PickVisualMedia()` | **Target**: Planned for photo picker |
+| `ImageIO` Exif dictionary | `androidx.exifinterface.media.ExifInterface` | **Target**: Planned for geotag inspection |

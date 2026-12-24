@@ -9,6 +9,8 @@ points at it rather than repeating it.
 - [`AGENTS.md`](AGENTS.md) — the commands, the architecture rules, the
   conventions, and the decisions that have already been settled and should not
   be re-opened. It is written for coding agents and serves people just as well.
+- [`docs/android-port/README.md`](docs/android-port/README.md) — contributor guide,
+  architecture, developer setup, and roadmap for the Android port in `android/`.
 - [GitHub issues](https://github.com/ZsomborRajki/OpenHikes/issues) — the open
   work: bugs, missing features, and product decisions that are still open. A
   good place to find something worth doing.
@@ -25,7 +27,7 @@ owns, and it is an exception argued for in *The community feature* in
 
 ## Setting up
 
-See [Requirements](README.md#requirements) and [Setup](README.md#setup).
+See [Requirements](README.md#requirements) and [Setup](README.md#setup). For Android port development, see [Android Developer Setup](docs/android-port/DEVELOPER_SETUP.md).
 
 ## Before you open a pull request
 

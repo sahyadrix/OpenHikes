@@ -143,7 +143,7 @@ Document: [`STEP_14C_RECORDING_VERIFICATION.md`](STEP_14C_RECORDING_VERIFICATION
 - **Recording:** foreground service is `START_NOT_STICKY`; a service killed by the system leaves a PAUSED session. Background location permission is deliberately not requested.
 - **Local Windows builds** are cached and exclude the Rust Gradle task; only Linux CI is a clean from-source build. Running `:core:rust-core:buildRustDebug` locally on Windows wipes its outputs.
 - **Design docs:** `feature-parity-matrix.md` and `feature-parity-checklist.md` are Step 12 planning documents; their "100% Full Parity" values and ticks are not verification evidence (notes added at their tops).
-- `AGENTS.md` shows as modified in the working tree from an unidentified cause and `.bob/` is untracked; both are unrelated to the port and were not touched.
+- **Documentation Finding A-01 Resolved:** `AGENTS.md` was restored from `HEAD` (preserving the original 1,944-line contributor guide and fixing cross-references). Concise IBM Bob agent prompt rules are preserved separately under `.bob/rules-*/`, and `.bob/` is excluded from version control via `.gitignore`.
 
 ## 11. Documentation status
 
@@ -155,7 +155,15 @@ Document: [`STEP_14C_RECORDING_VERIFICATION.md`](STEP_14C_RECORDING_VERIFICATION
 | `STEP_14B_RUST_INTEGRATION.md` | commit/CI references, numerical-claim correction, limitations added |
 | `STEP_14C_RECORDING_VERIFICATION.md` | CI sections (previously uncommitted) preserved; status table and process-death note added |
 | `MILESTONE_STATUS.md` | new |
-| `feature-parity-matrix.md`, `feature-parity-checklist.md` | one-paragraph planning-document notes added |
+| `REPOSITORY_DOCUMENTATION_AUDIT.md` | repository-wide documentation audit report (40 findings across Groups A-D) |
+| `AGENTS_RECONCILIATION.md` | finding A-01 resolution report: original 1,944-line `AGENTS.md` restored, `.bob/` ignored |
+| `DEVELOPER_SETUP.md` | complete developer setup and toolchain reference for Linux and Windows |
+| `TESTING.md` | comprehensive testing manual (JVM unit tests, Rust tests, instrumented tests, 16 KB) |
+| `CI.md` | GitHub Actions workflow specification, triggers, runners, artifacts, and gaps |
+| `ARCHITECTURE.md` | as-built Android architecture, module graph, Room DB v2, and sequence flows |
+| `feature-inventory.md`, `feature-parity-matrix.md`, `feature-parity-checklist.md` | reconciled feature parity against Swift, Kotlin, and Rust source trees |
+| `android-skeleton-architecture.md`, `apple-api-replacements.md`, `architecture-audit.md` | planning documents corrected with as-built Step 14C status notes |
+| `data-models.md`, `dependency-map.md`, `porting-risks.md` | schema v2, module graph, and background execution status reconciled |
 | `android/core/rust-core/native/README.md`, `native/docs/NUMERICAL_DIFFERENCES.md` | stale BLOCKED statuses for fuzzing and Swift parity updated |
 
 All relative links in `docs/android-port/*.md` resolve. All commit SHAs and run IDs above were checked with `git` and `gh run view`.

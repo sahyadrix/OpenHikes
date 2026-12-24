@@ -1,10 +1,21 @@
 # OpenHikes Android & Wear OS Port: Architecture Audit
 
+| | |
+|---|---|
+| **Repository** | `sahyadrix/OpenHikes` (fork of `ZsomborRajki/OpenHikes`, remote `upstream`) |
+| **Branch** | `feature/android-port` |
+| **Status** | Step 12 architecture audit & design proposal with as-built Step 14C status notes |
+| **Last Reconciled** | 2026-12-24 |
+
+> **Planning & Audit Document**: This document records the original Step 12 architecture audit of the Swift codebase and the proposed Android architecture. For verified implementation status, see [`ARCHITECTURE.md`](ARCHITECTURE.md), [`feature-parity-matrix.md`](feature-parity-matrix.md), and [`MILESTONE_STATUS.md`](MILESTONE_STATUS.md).
+
+---
+
 ## 1. Executive Summary
 
 This document presents the complete architectural audit of **OpenHikes**, an advanced hiking navigation, trail creation, offline topographic mapping, and GPS tracking application originally developed for iOS, iPadOS, and watchOS in Swift 6. 
 
-The objective is to establish an authoritative blueprint for a **100% functional port** of OpenHikes to **Android (Phone, Tablet, Foldable)** and **Wear OS (Smartwatch)**. This port preserves all core domain logic, algorithms, UI patterns, offline capabilities, and multi-device coordination without UI compromises or feature omissions.
+The objective was to establish an authoritative blueprint for porting OpenHikes to **Android (Phone, Tablet, Foldable)** and **Wear OS (Smartwatch)**, preserving core domain logic, algorithms, UI patterns, offline capabilities, and multi-device coordination.
 
 ```mermaid
 graph TD
@@ -61,95 +72,34 @@ The Swift codebase is divided into clear modular layers:
 ### 3.1 Presentation & State Management
 - **Swift Source Architecture**:
   - SwiftUI views driven by `@Observable` models (`ShownLibrary`, `SheetPresentation`, `MapController`, `MapControlModals`).
-  - **Render Isolation**: High-frequency tracking state (coordinates, speed, active duration) is isolated in stable reference types to prevent parent SwiftUI views from re-evaluating body closures.
+  - **Render Isolation**: High-frequency tracking state is isolated in stable reference types to prevent parent SwiftUI views from re-evaluating body closures.
   - **Adaptive Windowing**: `SheetLayoutReader` dynamically adapts between a bottom sheet (`MapSheet`) in compact portrait mode and a side panel (`MapSidePanel`) in regular/landscape mode.
-  - **Dual-screen Support**: Layout accommodates foldable devices (iPhone Duo / Surface Duo / Galaxy Fold) by reserving custom trailing margin columns (`TrailingBarColumn`).
-- **Android Target Architecture**:
+- **Android Target Architecture (As Built)**:
   - **Jetpack Compose** with Material 3 styling.
-  - State managed via `StateFlow` and Compose `State` inside Architecture Component `ViewModel`s.
-  - **Render Isolation**: Implemented via `@Stable` / `@Immutable` state holders and derived state (`derivedStateOf`) to avoid recomposing root screens during 1 Hz GPS location streams.
-  - **Adaptive Layout**: Jetpack Compose `Adaptive` suite (`SupportingPaneScaffold` or `BottomSheetScaffold`) combined with Jetpack `WindowManager` to handle phone portrait, foldable hinges/separators, and tablet split panels.
+  - State managed via `StateFlow` and Compose `State` inside Architecture Component `ViewModel`s and Controllers.
+  - **Adaptive Layout**: Jetpack Compose window size classes (`calculateWindowSizeClass`) driving `MapSheet` (`BottomSheetScaffold`) on compact phones and `MapSidePanel` (split Row) on tablets/expanded screens.
 
 ### 3.2 Data Persistence & Storage Architecture
 - **Swift Source Architecture**:
   - `ModelContainer.openHikes(...)` configures two isolated stores:
     1. **Mirrored Store** (`OpenHikesSchema.hikeModels`): Synchronized to private CloudKit database (`Hike`, `TrailPoint`, `HikePhoto`, `HikeShareLink`).
-    2. **Unmirrored Device-Local Store** (`OpenHikesSchema.localStateModels`): Local to the physical device (`HikeLocalState`, `TrailDraftRecord`, `DeletedWatchWalk`, `HikeLinkLedger`).
-  - Large binary fields (`Hike.route`, `Hike.rawRoute`, `Hike.originalRoute`) use external storage attributes (`.externalStorage`).
-  - Atomic App Group store (`SharedStore`) using directory locks for inter-process communication between app, widget, and watch sync.
-- **Android Target Architecture**:
-  - **Room (SQLite Database)** with dual database files or partitioned tables:
-    1. `openhikes_synced.db`: Contains mirrored hike records, points, photos, and links.
-    2. `openhikes_local.db`: Contains device-local state (active drafts, tile cache claims, recording flags, health sync queues).
-  - Geometry polylines stored as compressed Protocol Buffer or binary blobs in Room or filesystem-backed blob storage.
-  - Inter-process state sharing between Phone App and Glance Widgets managed via Jetpack `DataStore` with atomic file operations.
+    2. **Unmirrored Device-Local Store** (`OpenHikesSchema.localStateModels`): Local to physical device (`HikeLocalState`, `TrailDraftRecord`).
+- **Android Target Architecture (As Built)**:
+  - **Room (SQLite Database)** in `OpenHikesDatabase` v2 (`openhikes.db`), managing `hikes`, `hike_local_state`, `trail_points`, `hike_photos`, `recording_sessions`, and `recording_points` with foreign key cascade deletions.
 
 ### 3.3 Location, Tracking & Background Execution
 - **Swift Source Architecture**:
   - `HikeRecorder` utilizes `CLLocationManager` with `CLBackgroundActivitySession` and `showsBackgroundLocationIndicator`.
-  - `TrackJournal`: Append-only disk journal writing location fixes, pause marks (`RouteBoundary`), and resume marks.
   - `AutoPauseWatch`: Real-time stationary detection with backdated pause insertion (`TrackJournal.pause(backdatedTo:)`).
-  - `BackgroundTrailTracker`: Background trail progress calculation and spoken junction alerts (`JunctionAnnouncer`).
-- **Android Target Architecture**:
+- **Android Target Architecture (As Built)**:
   - **Foreground Service** (`LocationTrackingService`) with `foregroundServiceType="location"` displaying an ongoing notification.
-  - **Google Play Services FusedLocationProviderClient** for high-accuracy GPS fixes.
-  - Sensor fusion via `SensorManager` (Barometer `TYPE_PRESSURE` for elevation, `TYPE_SIGNIFICANT_MOTION` for sleep/wake filtering).
-  - Background trail calculation and waypoint checks executed in Kotlin Coroutines on `Dispatchers.Default`.
+  - **Location Provider**: AOSP `LocationManager` (`GPS_PROVIDER`), removing any dependency on Google Play Services for location updates.
+  - Mutex-serialized `RecordingController` managing active duration, distance accumulation via Rust core (`GeoRepository`), fix filtering via `RecordingFixPolicy`, and live Room checkpoints.
 
-```mermaid
-sequenceDiagram
-    participant GPS as FusedLocationProviderClient
-    participant FGS as LocationTrackingService
-    participant Journal as TrackJournal (Disk)
-    participant AP as AutoPauseWatch
-    participant UI as Jetpack Compose UI
-
-    GPS->>FGS: onLocationResult(Location)
-    FGS->>AP: evaluateFix(coordinate, speed, timestamp)
-    alt Stationary detected
-        AP->>Journal: recordPause(backdatedTimestamp)
-    else Active movement
-        AP->>Journal: appendFix(coordinate, altitude, time)
-    end
-    FGS->>UI: emit StateFlow<RecordingState>
-```
-
-### 3.4 Custom Topographic Map Engine & Offline Data
+### 3.4 Topographic Map Engine & Offline Data
 - **Swift Source Architecture**:
-  - Imperative MapKit wrapper (`MKMapView`) hosting custom overlays.
-  - Custom Pure-Swift Vector Tile Rasterizer (`VectorTileRasterizer`, `VectorTileClient`) decoding Mapbox Vector Tiles (MVT protobuf) and rendering Carto/Dark/Terrain stylesheets directly into raster tiles.
-  - Relief Shading (`ReliefShading.swift`) & Contours (`ReliefContours.swift`) generated on-the-fly from DEM elevation squares (`ReliefSquares.swift`).
-  - Offline Country Archives: Multi-role archive slices (`OfflineCountryManifest.Role`: basemap, detail, trails, routing, places, elevation).
-- **Android Target Architecture**:
-  - **MapLibre Native Android SDK** for primary map presentation.
-  - **Rust Native Library (via UniFFI / JNI)** for high-performance MVT decoding, hillshade height matrix generation, and contour extraction.
-  - Custom offline tile cache manager storing MBTiles / PMTiles on external app storage.
-
----
-
-## 4. Wear OS Companion Architecture
-
-The Apple Watch companion provides autonomous standalone recording and phone-tethered navigation:
-
-| watchOS Feature | Wear OS Equivalent Architecture |
-|---|---|
-| `WatchSessionCoordinator` / `WCSession` | `Wearable.getDataClient()`, `getMessageClient()`, `getChannelClient()` |
-| `HKWorkoutSession` & `HKLiveWorkoutBuilder` | **Health Services for Wear OS** (`ExerciseClient`, `ExerciseConfig.HIKING`) |
-| `WatchRouteTracker` & `WatchAutoPause` | Standalone Kotlin background service on watch with local SQLite/Room buffer |
-| Watch Complications (`OpenHikesWatchWidgets`) | **Wear OS Complication API** (`ComplicationDataSourceService`) |
-| Watch Smart Stack | **Wear OS Tiles API** (`TileService`) |
-| Haptic Feedback (`WKInterfaceDevice.play`) | `Vibrator` / `VibrationEffect` with custom haptic curves |
-
----
-
-## 5. Architectural Differences & Strategy
-
-1. **Memory & Concurrency Model**:
-   - Swift 6 utilizes `@MainActor` defaults and structured concurrency (`Task`, `Sendable`, `Mutex`).
-   - Android will use Kotlin Coroutines (`CoroutineScope`, `Dispatchers.Main`, `Dispatchers.Default`, `Dispatchers.IO`), `StateFlow`, `SharedFlow`, and Java `ReentrantLock` / Kotlin `Mutex`.
-2. **Background Execution Policy**:
-   - iOS relies on `CLBackgroundActivitySession` and `WKExtendedRuntimeSession`.
-   - Android requires explicit Foreground Services with ongoing notifications, strict handling of OEM battery restrictions (Doze mode, App Standby buckets), and `WorkManager` for deferred jobs.
-3. **Cloud Synchronization**:
-   - iOS leverages CloudKit private and public database mirrors.
-   - Android requires a dedicated synchronization adapter (REST / GraphQL / gRPC or Firebase / Supabase) or direct integration with CloudKit Web Services REST API.
+  - Custom Pure-Swift Vector Tile Rasterizer (`VectorTileRasterizer`, `VectorTileClient`) decoding Mapbox Vector Tiles (MVT protobuf).
+  - Relief Shading (`ReliefShading.swift`) & Contours (`ReliefContours.swift`) generated from DEM elevation squares.
+- **Android Target Architecture (As Built)**:
+  - **MapLibre Native Android SDK** for GPU-accelerated OpenGL vector map rendering using hosted vector tile styles.
+  - Custom Rust rasterizers were proposed in Step 12 planning but were not needed; MapLibre Native SDK provides full C++ vector tile rendering out of the box.

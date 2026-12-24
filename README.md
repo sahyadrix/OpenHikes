@@ -84,6 +84,7 @@ The tests, the optional tools and what CI runs are under *Build and test* in [`A
 
 - [`AGENTS.md`](AGENTS.md): how code is written here, with the commands, the architecture and the decisions already settled.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): the short path to a first change.
+- [`docs/android-port/README.md`](docs/android-port/README.md): documentation index, architecture, developer setup, testing, and roadmap for the ongoing Android port.
 - [`OPERATIONS.md`](OPERATIONS.md): what is run by hand around the app, such as making a release, promoting the CloudKit schema and refreshing the tile server.
 - [`SECURITY.md`](SECURITY.md): reporting a vulnerability, and what would be one in the public community database.
 - [`Screenshots/README.md`](Screenshots/README.md): the App Store screenshot set.
@@ -100,9 +101,10 @@ The tests, the optional tools and what CI runs are under *Build and test* in [`A
 | `OpenHikesWatch/`, `OpenHikesWatchWidgets/` | The watch app, and its complication and Smart Stack widget |
 | `OpenHikesTests/`, `OpenWidgetTests/` | App-hosted unit tests, in folders that mirror the app's |
 | `OpenHikesUITests/` | UI automation |
+| `android/` | The Android app port (Jetpack Compose, Room, MapLibre Native) and shared native Rust core (`android/core/rust-core/native`) |
 | `Scripts/` | Lint, the test runners, the simulated hike, the screenshot capture, the build of the community's OpenStreetMap routes and the gates CI runs |
 | `Screenshots/` | The App Store screenshot set |
-| `docs/` | Pages that forward the old GitHub Pages addresses to [openhikes.app](https://openhikes.app/about/), where the app's page, privacy policy, terms and support page live, published from the [OpenHikes Web](https://github.com/ZsomborRajki/OpenHikesWeb) repository |
+| `docs/` | Web redirect pages and Android port documentation (`docs/android-port/`) |
 
 ## License
 

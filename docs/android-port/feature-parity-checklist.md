@@ -1,52 +1,92 @@
 # OpenHikes Android & Wear OS Feature Parity Checklist
 
-This checklist tracks feature parity progress across the Android migration.
-
-> **A tick means "code exists in the Android tree", not "verified".** The Rust/Swift parity of the Douglas-Peucker item is not measured against Swift output (Swift parity is DEFERRED), and live GPS recording has been verified on an emulator with simulated GPS only. See [`MILESTONE_STATUS.md`](MILESTONE_STATUS.md) for verification status.
+| | |
+|---|---|
+| **Repository** | `sahyadrix/OpenHikes` (fork of `ZsomborRajki/OpenHikes`, remote `upstream`) |
+| **Branch** | `feature/android-port` |
+| **Status** | Reconciled against Swift, Kotlin, and Rust source code |
+| **Last Reconciled** | 2026-12-24 |
 
 ---
 
-## 1. Core Domain & Geometric Math
-- [x] WGS84 Geodesy formulas (Haversine distance, Forward Azimuth bearing)
-- [x] Web Mercator EPSG:3857 projection calculations
-- [x] RouteProfile spatial indexing & cumulative distance calculation
-- [x] Elevation deadband filtering (2.5m threshold) & gain/loss calculation
-- [x] Douglas-Peucker polyline simplification algorithm (Rust + Kotlin)
-- [x] American spelling unit & duration formatters (`HikeFormatters`)
+## 1. Core Domain, Geodesy & Native Math
+
+| Feature Item | Code Exists? | Wired into App? | Verified (Where)? | Status Notes |
+|---|---|---|---|---|
+| WGS84 Geodesy (Haversine distance, Azimuth bearing) | Yes (`geo.rs`, `Geodesy.kt`) | Yes (`GeoEngine`) | CI & Local Unit Tests | **COMPLETE** |
+| Web Mercator EPSG:3857 Projection | Yes (`mercator.rs`) | Yes (`RustGeoEngine`) | 232 Rust Tests | **COMPLETE** |
+| RouteProfile Spatial Indexing & Cumulative Distances | Yes (`profile.rs`) | No (Stub in `:core:model`) | Rust Unit Tests | **CORE ONLY** |
+| Elevation Deadband Filtering (2.5m threshold) | Yes (`elevation.rs`) | No | Rust Unit Tests | **CORE ONLY** |
+| Douglas-Peucker Simplification (RDP) | Yes (`simplify.rs`) | Yes (`RustGeoEngine`) | Rust & Kotlin Tests | **COMPLETE** |
+| American-Spelling Formatters (`HikeFormatters`) | Yes (`HikeFormatters.kt`) | Yes (`RecorderHud`) | `CoreModelTests.kt` | **COMPLETE** |
+
+---
 
 ## 2. Persistence & Database (Room)
-- [x] `HikeEntity` schema definition (mirrored store equivalent)
-- [x] `HikeLocalStateEntity` schema (device-local unmirrored state)
-- [x] `TrailPointEntity` (waypoints & POIs)
-- [x] `HikePhotoEntity` (geotagged photos)
-- [x] `HikeDao`, `TrailPointDao`, `HikePhotoDao`, `HikeLocalStateDao`
-- [x] Append-only binary `TrackJournal` serialization & replay
+
+| Feature Item | Code Exists? | Wired into App? | Verified (Where)? | Status Notes |
+|---|---|---|---|---|
+| `HikeEntity` & `HikeDao` (Completed hikes) | Yes (`Entities.kt`) | Yes (`LibraryScreen`) | Emulator Room Tests | **COMPLETE** |
+| `HikeLocalStateEntity` & `HikeLocalStateDao` | Yes (`Entities.kt`) | Yes (`OpenHikesDatabase`) | Emulator Room Tests | **COMPLETE** |
+| `TrailPointEntity` & `TrailPointDao` | Yes (`Entities.kt`) | Yes (`OpenHikesDatabase`) | Emulator Room Tests | **COMPLETE** |
+| `HikePhotoEntity` & `HikePhotoDao` | Yes (`Entities.kt`) | No (UI not started) | Entity Unit Tests | **PARTIAL** |
+| `recording_sessions` & `recording_points` (DB v2) | Yes (`Entities.kt`) | Yes (`RecordingStore`) | `RoomRecordingStoreInstrumentedTest` | **COMPLETE** |
+| Room Database Migration `MIGRATION_1_2` | Yes (`OpenHikesDatabase.kt`) | Yes (`OpenHikesApplication`) | Emulator Tests | **COMPLETE** |
+| Binary `TrackJournal` Replay File on Disk | Yes (`TrackJournal.kt`) | No (Room store used) | `TrackJournalTest.kt` | **PARTIAL** |
+
+---
 
 ## 3. Location, GPS Tracking & Background Execution
-- [x] Android `LocationManager` GPS provider integration (Offline / AOSP / de-Googled)
-- [x] `LocationTrackingService` Android Foreground Service
-- [x] Ongoing notification with live distance and elapsed duration
-- [x] `AutoPauseWatch` stationary detector with rolling speed window & standstill thresholds
-- [ ] Barometer sensor listener for relative pressure elevation
+
+| Feature Item | Code Exists? | Wired into App? | Verified (Where)? | Status Notes |
+|---|---|---|---|---|
+| Android `LocationManager` GPS Provider (AOSP, No GMS) | Yes (`LocationTrackingService.kt`) | Yes | Emulator GPS Simulation | **COMPLETE** |
+| `LocationTrackingService` Android Foreground Service | Yes (`LocationTrackingService.kt`) | Yes | `RecordingServiceInstrumentedTest` | **COMPLETE** |
+| Ongoing Notification with Live Distance & Time | Yes (`LocationTrackingService.kt`) | Yes | `RecordingServiceInstrumentedTest` | **COMPLETE** |
+| Mutex-Serialized State Machine (`RecordingController`)| Yes (`RecordingController.kt`) | Yes (`RecorderHud`) | 26 Unit Tests, 6 Instrumented | **COMPLETE** |
+| Precision Permission Gate (`FINE` vs `COARSE`) | Yes (`RecordingPermissions.kt`) | Yes (`MainActivity`) | `RecordingPermissionsTest` | **COMPLETE** |
+| Automatic Session Crash Recovery | Yes (`RecordingController.restore`) | Yes | Room Store Tests | **COMPLETE** |
+| `AutoPauseWatch` Standstill Detector | Yes (`TrackJournal.kt`, `stats.rs`) | No (Not wired to FGS) | `TrackJournalTest.kt` | **PARTIAL** |
+| Barometer Relative Pressure Elevation Listener | No | No | None | **NOT STARTED** |
+
+---
 
 ## 4. UI, Styling & Design System
-- [x] Jetpack Compose Material 3 Expressive theme
-- [x] `LiquidGlass` frosted glass modifier (`Modifier.liquidGlass()`)
-- [x] Selectable Design Modes (`ThemeMode.GLASS`, `ThemeMode.MATERIAL_EXPRESSIVE`, `ThemeMode.HYBRID`)
-- [x] `RoleButton` with primary, secondary, and destructive styling
-- [x] Adaptive navigation: Bottom Sheet (`MapSheet`) on phones vs Side Panel (`MapSidePanel`) on tablets/wide screens
+
+| Feature Item | Code Exists? | Wired into App? | Verified (Where)? | Status Notes |
+|---|---|---|---|---|
+| Material 3 Expressive & LiquidGlass Styling | Yes (`LiquidGlass.kt`, `Theme.kt`) | Yes (`MainActivity`) | Visual Inspection | **COMPLETE** |
+| Selectable Theme Modes (`GLASS`, `MATERIAL`, `HYBRID`)| Yes (`Theme.kt`) | Yes (`MainActivity`) | Visual Inspection | **COMPLETE** |
+| Primary / Secondary / Destructive `RoleButton` | Yes (`RoleButton.kt`) | Yes (`RecorderHud`) | Visual Inspection | **COMPLETE** |
+| Adaptive Navigation (`MapSheet` / `MapSidePanel`) | Yes (`MainActivity.kt`) | Yes | Visual Inspection | **COMPLETE** |
+
+---
 
 ## 5. Map & Feature Presentation
-- [x] `MapScreen` with MapLibre Native SDK integration
-- [x] `LibraryScreen` with hike list and `LibraryTotalsCard`
-- [x] `RecorderHud` live recording controls (Pause, Resume, Stop)
-- [x] `HikeDetailScreen` with Canvas elevation profile chart
-- [ ] Offline country archive downloader & multi-role slice extractor
-- [ ] Finger-stroke trail maker with Overpass leg routing
 
-## 6. Wear OS & Glanceables
-- [ ] Standalone Wear Compose smartwatch application
-- [ ] Health Services for Wear OS active workout tracking
-- [ ] Google Play Wearable Data Layer sync
-- [ ] Jetpack Glance home screen widgets
-- [ ] Quick Settings recording toggle tile
+| Feature Item | Code Exists? | Wired into App? | Verified (Where)? | Status Notes |
+|---|---|---|---|---|
+| MapLibre Native SDK Map (`MapScreen`) | Yes (`MapScreen.kt`) | Yes (`MainActivity`) | 9 Startup Tests | **COMPLETE** |
+| Camera Center & Zoom Lifecycle Restoration | Yes (`MapStateViewModel.kt`) | Yes | 4 Camera Tests | **COMPLETE** |
+| Completed Hikes List (`LibraryScreen`) | Yes (`LibraryScreen.kt`) | Yes (`MainActivity`) | App Instrumented Tests | **COMPLETE** |
+| Live Recording HUD Overlay (`RecorderHud`) | Yes (`RecorderHud.kt`) | Yes (`MainActivity`) | App Instrumented Tests | **COMPLETE** |
+| Hike Detail Screen with Canvas Elevation Chart | Yes (`HikeDetailScreen.kt`) | No (`onSelectHike = {}`) | Standalone Composable | **PARTIAL** |
+| Hardened GPX Parser & Writer | Yes (`openhikes-core/gpx/`) | No (SAF UI pending) | 25 Fuzz Replay Tests | **CORE ONLY** |
+| Offline Multi-Role Country Archive Downloader | No | No | None | **NOT STARTED** |
+| Finger-Stroke Trail Maker with Overpass Leg Router | No (Routing in Rust) | No | None | **CORE ONLY** |
+
+---
+
+## 6. Wear OS, Glanceables & External Integration
+
+| Feature Item | Code Exists? | Wired into App? | Verified (Where)? | Status Notes |
+|---|---|---|---|---|
+| Wear OS WatchTracker Engine Handle | Yes (`follow.rs`) | No | Rust Tests | **CORE ONLY** |
+| Standalone Wear Compose Smartwatch App | No | No | None | **NOT STARTED** |
+| Health Services for Wear OS Active Workout Tracking | No | No | None | **NOT STARTED** |
+| Google Play Wearable Data Layer Sync | No | No | None | **NOT STARTED** |
+| Jetpack Glance Home Screen Widgets | No | No | None | **NOT STARTED** |
+| Quick Settings Recording Toggle Tile | No | No | None | **NOT STARTED** |
+| Android Health Connect Workout Export | No | No | None | **NOT STARTED** |
+| CloudKit Community Web Link REST Bridge | No | No | None | **NOT STARTED** |
+| String Resource Localization (20 languages) | No (Literals in Kotlin) | No | None | **NOT STARTED** |

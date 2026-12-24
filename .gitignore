@@ -8,6 +8,7 @@
 # untracked file, and the token in it is the kind of mistake push protection
 # catches only after it is already in a commit.
 .codex/
+.bob/
 
 # Xcode user-specific state
 xcuserdata/

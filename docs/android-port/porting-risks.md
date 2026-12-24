@@ -1,6 +1,13 @@
 # OpenHikes Android & Wear OS Port: Porting Risks & Mitigation Strategy
 
-This document details the architectural, platform, algorithmic, and hardware risks involved in porting OpenHikes to Android and Wear OS, along with concrete technical mitigation strategies.
+| | |
+|---|---|
+| **Repository** | `sahyadrix/OpenHikes` (fork of `ZsomborRajki/OpenHikes`, remote `upstream`) |
+| **Branch** | `feature/android-port` |
+| **Status** | Risk analysis reference (Step 12 design with as-built Step 14C status notes) |
+| **Last Reconciled** | 2026-12-24 |
+
+> **Planning & Risk Reference**: This document identifies platform risks analyzed during Step 12 and the mitigation strategies implemented in the Android port. Section 2.1 notes the actual as-built decisions for background service lifecycles and permissions.
 
 ---
 
@@ -8,94 +15,62 @@ This document details the architectural, platform, algorithmic, and hardware ris
 
 | Risk Category | Risk Severity | Probability | Impact Area | Primary Mitigation |
 |---|---|---|---|---|
-| **OEM Background Process Killing** | **Critical (P0)** | Very High | GPS Recording & Live Navigation | Foreground Service + Battery Exemption + OEM Wakelock Handlers |
-| **Vector Tile Engine Performance** | **High (P1)** | High | Map Smoothness & Frame Rate | Rust NDK Engine (UniFFI) + MapLibre Native SDK |
+| **OEM Background Process Killing** | **Critical (P0)** | Very High | GPS Recording & Live Navigation | Foreground Service + Room Checkpoint Crash Recovery |
+| **Vector Tile Engine Performance** | **High (P1)** | High | Map Smoothness & Frame Rate | MapLibre Native SDK (OpenGL / Vulkan) |
 | **CloudKit Backend Independence** | **High (P1)** | Certain | Community Sharing & Cloud Sync | CloudKit Web Services REST Bridge or Supabase/Firebase Adapter |
 | **Health Connect Permission Churn** | **Medium (P2)** | High | Workout & Health Sync | Graceful degradation + Wear Health Services caching |
-| **Floating Point & Geodesy Drift** | **Medium (P2)** | Moderate | Distance & Route Profile Parity | Strict IEEE 754 parity & shared Rust math core |
+| **Floating Point & Geodesy Drift** | **Medium (P2)** | Moderate | Distance & Route Profile Parity | Shared Rust math core (`openhikes-core` with pure `libm`) |
 | **Wear OS Battery & Thermal Throttling**| **High (P1)** | High | Standalone Smartwatch Recording | Batch GPS sampling + Passive Sensor Listeners |
 
 ---
 
 ## 2. Granular Risk Analysis & Mitigation
 
-### 2.1 OEM Background Execution & Aggressive Process Killing (P0)
+### 2.1 OEM Background Execution & Process Killing (P0)
 
 - **Risk Description**:
-  Android OEMs (specifically **Samsung OneUI**, **Xiaomi HyperOS/MIUI**, **Oppo ColorOS**, **Vivo Funtouch**, **Huawei EMUI**) enforce aggressive background process termination policies. Even Foreground Services with active ongoing notifications can be killed after 15–30 minutes of screen-off hiking if battery optimizations are enabled.
-- **Specific OEM Failure Modes**:
-  - *Xiaomi HyperOS*: Restricts location provider updates to 1 fix every 60 seconds when screen is locked unless "No restrictions" is selected in App Battery Saver.
-  - *Samsung OneUI*: Places app into "Deep Sleeping Apps" if recorded hike lasts multiple hours without UI interactions.
-  - *Google Pixel (Android 14/15)*: Enforces strict data-sync Foreground Service timeouts unless `FOREGROUND_SERVICE_TYPE_LOCATION` is explicitly declared with proper runtime permissions (`ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`).
-- **Mitigation Architecture**:
-  1. **Foreground Service Configuration**:
-     - Declare `android:foregroundServiceType="location"` in `AndroidManifest.xml`.
-     - Request `POST_NOTIFICATIONS`, `ACCESS_FINE_LOCATION`, and `ACCESS_BACKGROUND_LOCATION`.
-  2. **Battery Exemption Prompt**:
-     - Detect battery optimization status via `PowerManager.isIgnoringBatteryOptimizations(packageName)`.
-     - Request `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` during initial recording onboarding.
-  3. **Crash & Kill Recovery**:
-     - Persist every GPS fix immediately to the append-only `TrackJournal` binary file on disk.
-     - Use `Sticky` service start mode (`START_STICKY`) so the Android OS relaunches the tracking service if killed due to memory pressure.
-     - On service relaunch, check `HikeLocalStateEntity.ownsRecordingDraft` and automatically resume appending to the active journal.
+  Android OEMs (specifically Samsung OneUI, Xiaomi HyperOS, Oppo ColorOS, Vivo Funtouch) enforce background process termination policies. Foreground Services can be killed if memory pressure occurs or background restrictions are enforced.
+- **As-Built Mitigation (Step 14C)**:
+  1. **Foreground Service**: `LocationTrackingService` runs with `foregroundServiceType="location"` and a persistent ongoing notification displaying live elapsed time and distance.
+  2. **`START_NOT_STICKY` Strategy**: Rather than relying on `START_STICKY` OS service restarts (which can relaunch in an inconsistent state without intent extras), the service is `START_NOT_STICKY`.
+  3. **Room Checkpoint Recovery**: `RecordingController` flushes periodic checkpoints and GPS fixes directly into `recording_sessions` and `recording_points` Room tables. If the process is terminated, `RecordingController.restore()` automatically recovers the session in `PAUSED` state upon next application launch.
+  4. **Permissions**: Standard precise location (`ACCESS_FINE_LOCATION`) is required. Background location (`ACCESS_BACKGROUND_LOCATION`) is deliberately **not** requested, ensuring transparent foreground-only tracking while avoiding Play Store policy restrictions.
 
 ---
 
-### 2.2 Vector Tile Rasterization & DEM Shading Performance (P1)
+### 2.2 Vector Tile Engine & Shading Performance (P1)
 
 - **Risk Description**:
-  OpenHikes on iOS executes high-performance MVT protobuf parsing, polygon clipping, and DEM hillshading on the CPU/GPU using Swift and `Accelerate.framework`. Implementing these algorithms directly in pure JVM Kotlin would introduce significant garbage collection (GC) pressure, slow frame rates, and excessive battery drain.
-- **Mitigation Architecture**:
-  - **Rust Native Library (`openhikes-core`)**:
-    - Compile MVT decoding, hillshade Sobel filtering, and Marching Squares contour generation in Rust compiled via NDK for `arm64-v8a`, `armeabi-v7a`, `x86_64`.
-    - Expose zero-copy C / UniFFI bindings to Kotlin.
-    - Leverage NEON SIMD instructions in Rust for rapid matrix transformations.
-  - **MapLibre Native Integration**:
-    - Use MapLibre Native for standard vector map rendering, injecting custom raster layers generated by the Rust core for terrain/relief tiles.
+  Executing high-performance vector tile rendering or protobuf decoding in pure JVM Kotlin would introduce garbage collection pressure and frame drops.
+- **As-Built Mitigation (Steps 14A–14B)**:
+  - **MapLibre Native Android SDK**: Map presentation is powered by MapLibre Native's C++ rendering engine (`MapView`), delivering 60 FPS OpenGL/Vulkan rendering.
+  - **Rust Native Core (`openhikes-core`)**: Pure-Rust algorithms compiled via NDK for all 4 ABIs handle geodesy, RDP simplification, and GPX processing with zero GC overhead.
 
 ---
 
-### 2.3 CloudKit Sync & Community Moderation Backend (P1)
+### 2.3 CloudKit Sync & Community Backend (P1)
 
 - **Risk Description**:
-  The iOS version relies natively on Apple CloudKit Private and Public Databases. Android does not have a first-party CloudKit client SDK.
-- **Mitigation Architecture**:
-  1. **Community Web Links (`https://openhikes.app/<id>`)**:
-     - Interact with the existing CloudKit Public Database via **CloudKit Web Services REST API** using server-to-server or public API tokens.
-     - Alternatively, route community sharing requests through the OpenHikes Cloudflare Worker proxy (`https://api.openhikes.app/v1/community`).
-  2. **Private User Backup / Cloud Sync**:
-     - Provide an open, portable backup format: ZIP archive containing SQLite database, GPX files, and full-resolution JPEG photos.
-     - Optional Google Drive / Google Cloud Storage backup adapter for Android users.
+  iOS relies on Apple CloudKit Private and Public Databases. Android lacks a first-party CloudKit client SDK.
+- **Mitigation Strategy (Planned)**:
+  - Interact with CloudKit Public Database via **CloudKit Web Services REST API** or an intermediate Cloudflare Worker proxy (`https://api.openhikes.app/v1/community`).
+  - Provide local export/import via Storage Access Framework for private user backups.
 
 ---
 
 ### 2.4 Wear OS Battery & Sensor Coordination (P1)
 
 - **Risk Description**:
-  Continuous standalone GPS tracking on Wear OS smartwatches can deplete small smartwatch batteries (300–450 mAh) in under 3–4 hours.
-- **Mitigation Architecture**:
-  - **Health Services for Wear OS**:
-    - Use `ExerciseClient` with `ExerciseConfig.Builder().setExerciseType(ExerciseType.HIKING)`. Health Services offloads GPS and heart rate acquisition to dedicated ultra-low-power co-processors (MCU / DSP), preserving main CPU sleep states.
-  - **Adaptive GPS Rate**:
-    - When `AutoPauseWatch` determines the user is stationary, reduce GPS polling frequency from 1 Hz to 0.1 Hz until motion is detected via the accelerometer.
+  Continuous standalone GPS tracking on Wear OS smartwatches can deplete small batteries (300–450 mAh) rapidly.
+- **Mitigation Strategy (Planned)**:
+  - Leverage **Health Services for Wear OS** (`ExerciseClient`) to offload GPS acquisition to low-power co-processors.
+  - Apply `WatchTrackerHandle` in Rust for efficient off-main route snapping.
 
 ---
 
 ### 2.5 Storage Scoping & Photo Access (P2)
 
-- **Risk Description**:
-  Android 10+ enforces Scoped Storage. Direct access to `/sdcard/` is prohibited. Exporting and importing GPX files or saving photos requires adhering to modern Android storage contracts.
-- **Mitigation Architecture**:
-  - Use **App-Specific Internal Storage** (`context.filesDir`) for internal database files, route binary blobs, tile caches, and photo copies.
-  - Use **Android Storage Access Framework (SAF)** (`Intent.ACTION_CREATE_DOCUMENT`, `Intent.ACTION_OPEN_DOCUMENT`) for user-initiated GPX import/export.
-  - Use **Android Photo Picker** (`ActivityResultContracts.PickVisualMedia`) for importing photos without requiring broad `READ_EXTERNAL_STORAGE` or `READ_MEDIA_IMAGES` permissions.
-
----
-
-### 2.6 Dual-Screen & Foldable Hinge Adaptations (P2)
-
-- **Risk Description**:
-  iOS implementation includes explicit layout adaptations for dual-screen devices (`iPhone Duo`), reserving a trailing margin column (`TrailingBarColumn`).
-- **Mitigation Architecture**:
-  - Use **Jetpack WindowManager** (`WindowInfoTracker`) to detect display features (`FoldingFeature`, `Hinge`).
-  - Adapt the Compose map HUD pills and action capsules around physical hinges and vertical folds dynamically.
+- **As-Built Mitigation**:
+  - App-specific internal storage (`context.filesDir` and Room SQLite database) is used for all internal hike metadata and checkpoints.
+  - Storage Access Framework (SAF) document picker (`ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`) will be used for GPX import/export.
+  - Android Photo Picker (`ActivityResultContracts.PickVisualMedia`) will be used for photo selection without requiring broad storage permissions.

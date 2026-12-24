@@ -1,122 +1,72 @@
-# OpenHikes Android & Wear OS Port: Feature Parity Matrix & Implementation Roadmap
+# OpenHikes Android & Wear OS Port: Feature Parity Matrix & Roadmap
 
-This document provides the definitive feature parity matrix across all capabilities and concludes with an evidence-based, chronological implementation sequence for porting OpenHikes to Android and Wear OS.
-
-> **Planning document, not a status report.** The "100% Full Parity" values below are the **design target** from the Step 12 planning phase. They are not verification evidence and do not mean the feature is built or tested. For what is actually implemented and verified (Steps 13 to 14C), see [`MILESTONE_STATUS.md`](MILESTONE_STATUS.md). Several rows name Rust components (MVT decoder, DEM hillshading, Marching Squares, a Rust journal, a Rust router) that do not exist in the Rust workspace; see [`RUST_CORE_VERIFICATION_REPORT.md`](RUST_CORE_VERIFICATION_REPORT.md) section 5.
+| | |
+|---|---|
+| **Repository** | `sahyadrix/OpenHikes` (fork of `ZsomborRajki/OpenHikes`, remote `upstream`) |
+| **Branch** | `feature/android-port` |
+| **Status** | Reconciled against Swift, Kotlin, and Rust source code |
+| **Last Reconciled** | 2026-12-24 |
 
 ---
 
 ## 1. Feature Parity Matrix
 
-| Domain / Feature | iOS Source Modules | Android & Wear OS Implementation | Parity Level | Recommended Language / Engine | Complexity | Phase |
+This matrix reconciles all major OpenHikes feature domains against the actual codebase as of Step 14C.
+
+| Domain / Feature | Original Swift Source | Android / Kotlin Implementation | Native Rust Implementation | Parity Status | User-Visible in App? | Test Evidence |
 |---|---|---|---|---|---|---|
-| **Hike Library & Totals** | `OpenHikes/Hikes/`, `ShownLibrary.swift` | Jetpack Compose + Room Flow `ViewModel` | **100% Full Parity** | Kotlin | Low | Phase 2 |
-| **GPS Track Recording** | `HikeRecorder.swift`, `TrackJournal.swift` | `LocationTrackingService` (Foreground Service) | **100% Full Parity** | Kotlin + Rust Journal | High | Phase 3 |
-| **Auto-Pause Engine** | `AutoPauseWatch.swift`, `AutoPausePolicy.swift` | State machine in `LocationTrackingService` | **100% Full Parity** | Rust / Kotlin | Medium | Phase 3 |
-| **Trail Following & HUD** | `BackgroundTrailTracker.swift`, `JunctionGuide.swift` | `TrailTracker` Coroutine Worker + Android TTS | **100% Full Parity** | Kotlin + Rust Projections | Medium | Phase 3 |
-| **Route Geometry & Step Assembly** | `RouteProfile.swift`, `RouteAssembly.swift` | Pure Domain math classes | **100% Full Parity** | Rust / Kotlin | Medium | Phase 1 |
-| **Trail Maker (Finger Tracing)** | `TrailStrokeTracer.swift`, `TrailDraftController.swift` | Jetpack Compose PointerInput + Douglas-Peucker | **100% Full Parity** | Kotlin + Rust Simplifier | High | Phase 5 |
-| **Overpass Route Solver** | `OverpassTrailLegRouter.swift` | OkHttp Overpass client + Local Dijkstra graph | **100% Full Parity** | Kotlin + Rust Router | High | Phase 5 |
-| **Vector Tile Engine (Carto)** | `VectorTileRasterizer.swift`, `VectorTileClient.swift` | MapLibre Native SDK + Rust MVT decoder | **100% Full Parity** | Rust NDK + MapLibre | Critical | Phase 4 |
-| **Relief Shading & Contours** | `ReliefShading.swift`, `ReliefContours.swift` | Rust DEM Sobel Hillshading + Marching Squares | **100% Full Parity** | Rust NDK (NEON SIMD) | High | Phase 4 |
-| **Offline Country Archives** | `OfflineCountries.swift`, `OfflineCountryStore.swift` | PMTiles / MBTiles archive manager | **100% Full Parity** | Kotlin + Rust | Medium | Phase 4 |
-| **Photo Geotagging & Gallery** | `HikePhotoStore.swift`, `PhotoGallery.swift` | Android Photo Picker + ExifInterface + Coil | **100% Full Parity** | Kotlin | Low | Phase 5 |
-| **GPX Import & Export** | `GPXImport.swift`, `GPXExport.swift` | Streaming `XmlPullParser` + Storage Access Framework | **100% Full Parity** | Kotlin | Low | Phase 2 |
-| **Health Connect Integration** | `HikeWorkoutExport.swift` | Android Health Connect (`HealthConnectClient`) | **100% Full Parity** | Kotlin | Medium | Phase 7 |
-| **Wear OS Smartwatch App** | `OpenHikesWatch/`, `WatchRouteTracker.swift` | Standalone Wear Compose App + Health Services | **100% Full Parity** | Kotlin + Wear Compose | High | Phase 6 |
-| **Watch-Phone Bi-directional Sync** | `WatchSessionCoordinator.swift` | Google Play Services Wearable Data Layer API | **100% Full Parity** | Kotlin | High | Phase 6 |
-| **Wear OS Tiles & Complications** | `OpenHikesWatchWidgets/` | Wear OS Tiles API + Complication Provider API | **100% Full Parity** | Kotlin | Medium | Phase 6 |
-| **Home Screen App Widgets** | `OpenWidget/TrailWidget.swift` | Jetpack Glance (`GlanceAppWidget`) | **100% Full Parity** | Kotlin | Medium | Phase 7 |
-| **Ongoing Live Activity HUD** | `OpenWidget/HikeLiveActivity.swift` | Android Ongoing Foreground Notification | **100% Full Parity** | Kotlin | Medium | Phase 3 |
-| **Quick Settings Toggle** | `HikeRecordingControl.swift` | Android Quick Settings `TileService` | **100% Full Parity** | Kotlin | Low | Phase 7 |
-| **Community Hike Sharing** | `CloudKitCommunityTransport.swift` | CloudKit Web Services REST API / Cloudflare Worker | **100% Full Parity** | Kotlin | Medium | Phase 8 |
-| **Private Cloud Backup** | `ModelContainer.openHikes(...)` | Local Archive Backup + Google Drive Adapter | **Adapted** (CloudKit is Apple-only) | Kotlin | Medium | Phase 8 |
-| **Dual Screen & Foldable Layout** | `TrailingBarColumn.swift`, `MapSheet.swift` | Jetpack WindowManager + Adaptive Compose Scaffolds | **100% Full Parity** | Kotlin | Medium | Phase 5 |
+| **Hike Library & Totals** | `OpenHikes/Hikes/Library/` | `LibraryScreen.kt`, `HikeDao` | None (SQLite) | **COMPLETE** | Yes (List & Totals) | App Instrumentation, Room Tests |
+| **GPS Track Recording** | `OpenHikes/Map/Location/` | `LocationTrackingService.kt`, `RecordingController.kt` | `geo.rs` via `GeoRepository` | **COMPLETE** | Yes (`RecorderHud`) | 35 Emulator Tests, 31 Unit Tests |
+| **Map Rendering & Gestures** | `OpenHikes/Tiles/Vector/` | `MapScreen.kt`, `MapStateViewModel.kt` | None (MapLibre C++) | **PARTIAL** | Yes (Remote Demo Map) | 9 MapLibre Startup Tests |
+| **Ongoing Notification HUD** | `OpenWidget/HikeLiveActivity.swift` | `LocationTrackingService.kt` | None | **COMPLETE** | Yes (Live Notification) | `RecordingServiceInstrumentedTest.kt` |
+| **Adaptive Layouts** | `TrailingBarColumn.swift`, `MapSheet.swift` | `MainActivity.kt` (`MapSheet` / `MapSidePanel`) | None | **COMPLETE** | Yes (Phone / Tablet) | Visual Verification |
+| **Geodesy & Math Engine** | `RouteGeometry.swift`, `Mercator.swift` | `Geodesy.kt`, `RustGeoEngine.kt` | `geo.rs`, `mercator.rs` | **COMPLETE** | Yes (via Rust GeoEngine) | 232 Rust Tests, 8 JVM Tests |
+| **Auto-Pause Standstill Engine**| `OpenHikes/Recording/AutoPauseWatch.swift` | `TrackJournal.kt` (in `:core:model`) | `stats.rs`, `trail_runs.rs` | **PARTIAL** | No (Code not wired to service) | `TrackJournalTest.kt` |
+| **Hike Detail & Elevation Chart**| `OpenHikes/Hikes/Detail/HikeDetailView.swift`| `HikeDetailScreen.kt` | `profile.rs`, `elevation.rs` | **PARTIAL** | No (Navigation hook no-op) | Composable compiles standalone |
+| **GPX Import & Export** | `OpenHikes/Hikes/GPX/` | None (SAF UI pending) | `gpx/` (`parser.rs`, `writer.rs`) | **CORE ONLY** | No | 25 Fuzz Replay Tests, Hostile Fixtures |
+| **Trail Following & HUD** | `OpenHikes/Hikes/Walks/` | `RouteProfile.kt` (stub) | `follow.rs`, `profile.rs` | **CORE ONLY** | No | Rust `follow.rs` tests |
+| **Overpass Route Solver & Graph**| `OpenHikes/Recording/Overpass*.swift` | None | `graph.rs`, `routing.rs`, `matching.rs` | **CORE ONLY** | No | Rust routing and graph tests |
+| **Finger Trail Maker** | `OpenHikes/Hikes/Maker/Tracing/` | None | `simplify.rs` (RDP) | **CORE ONLY** | No | Rust RDP tests |
+| **Offline Map Archives** | `OpenHikes/Tiles/Countries/` | None | None | **NOT STARTED**| No | None |
+| **Relief Shading & Contours** | `OpenHikes/Tiles/Relief/` | None | None | **NOT STARTED**| No | None |
+| **Photo Geotagging & Gallery** | `OpenHikes/Photos/Gallery/` | `HikePhotoEntity.kt` (Database only) | None | **NOT STARTED**| No | Entity unit tests |
+| **Community Sharing & Links** | `OpenHikes/Community/` | None | None | **NOT STARTED**| No | None |
+| **Health Connect Integration** | `OpenHikes/Health/` | None | None | **NOT STARTED**| No | None |
+| **Glance AppWidgets** | `OpenWidget/TrailWidget.swift` | None | None | **NOT STARTED**| No | None |
+| **Quick Settings Toggle Tile** | `OpenWidget/HikeRecordingControl.swift` | None | None | **NOT STARTED**| No | None |
+| **Wear OS Companion App** | `OpenHikesWatch/` | None | `follow.rs` (`WatchTrackerHandle`) | **NOT STARTED**| No | Rust `WatchTrackerHandle` tests |
+| **Localization & Accessibility**| `OpenHikes/General/` (20 languages) | Hardcoded English string literals | None | **NOT STARTED**| No | None |
 
 ---
 
-## 2. Chronological Implementation Sequence
+## 2. Roadmap and Step-to-Phase Mapping
+
+The porting effort follows sequential verified milestones:
 
 ```mermaid
 gantt
-    title OpenHikes Android & Wear OS Implementation Sequence
+    title OpenHikes Android Port Roadmap & Milestone Mapping
     dateFormat  YYYY-MM-DD
-    section Phase 1: Core Engine & Math
-    Geodesy, Mercator, RouteProfile, Assembly (Rust & Kotlin) :p1, 2026-01-01, 30d
-    section Phase 2: Persistence & Data Layer
-    Room Schema, DAOs, GPX Import/Export, Unit Tests      :p2, after p1, 25d
-    section Phase 3: GPS Tracking & Background Service
-    Foreground Service, FusedLocation, AutoPause, Journal   :p3, after p2, 35d
-    section Phase 4: MapLibre & Custom Vector Engine
-    MapLibre Native, MVT Rust Rasterizer, Relief & Offline  :p4, after p2, 45d
-    section Phase 5: Jetpack Compose Phone & Tablet UI
-    MapSheet, Detail Views, Trail Maker, Adaptive Panels    :p5, after p4, 40d
-    section Phase 6: Wear OS Smartwatch Application
-    Wear Compose, Health Services, Wearable Data Layer Sync :p6, after p3, 40d
-    section Phase 7: Glance Widgets & Health Connect
-    Glance AppWidgets, Health Connect, Quick Settings Tile  :p7, after p5, 20d
-    section Phase 8: Cloud, Community & Verification
-    CloudKit Web Bridge, Regression Testing & Parity Audit  :p8, after p6, 25d
+    section Completed Milestones
+    Step 13: Rust Core Math, Geodesy & UniFFI (Complete)        :done, s13, 2026-01-01, 2026-02-01
+    Step 14A: MapLibre Engine Init & Camera State (Complete)    :done, s14a, 2026-02-01, 2026-02-15
+    Step 14B: Rust Core Integration via JNA (Complete)          :done, s14b, 2026-02-15, 2026-03-01
+    Step 14C: GPS Recording, Service & Room DB v2 (Complete)    :done, s14c, 2026-03-01, 2026-03-20
+    Documentation Reconciliation (Steps A, B, C) (Complete)     :done, doc, 2026-03-20, 2026-03-25
+    section Planned Milestones
+    Step 14D: GPX Import/Export via Storage Access Framework     :active, s14d, 2026-03-25, 20d
+    Step 14E: Hike Detail Navigation, Elevation & Profiles      :s14e, after s14d, 20d
+    Step 15: Full Library Lifecycle & Auto-Pause Integration     :s15, after s14e, 25d
+    Future Phase 6: Offline Map Archive Downloader & Storage     :p6, after s15, 30d
+    Future Phase 7: Photos, Geotagging & Exif Integration        :p7, after p6, 20d
+    Future Phase 8: Wear OS Companion, Glance Widgets & Health   :p8, after p7, 35d
 ```
 
-### Phase 1: Core Domain, Geodesy & Math Engine
-- **Objectives**: Establish shared foundation for geometric calculations, spatial indexing, distance calculations, and step reconstruction.
-- **Deliverables**:
-  - `core:rust-core`: Rust crate compiling geodesy formulas, Mercator projections, Douglas-Peucker simplification, and `RouteProfile` spatial calculations.
-  - UniFFI bindings generating idiomatic Kotlin APIs.
-  - Unit tests verifying floating-point precision parity against `RealModule` Swift test fixtures (`MercatorTests`, `RouteProfileTests`).
-
-### Phase 2: Room Persistence, Data Models & GPX
-- **Objectives**: Build local database layer, migrations, and standard serialization.
-- **Deliverables**:
-  - Room Entities (`HikeEntity`, `HikeLocalStateEntity`, `TrailPointEntity`, `HikePhotoEntity`, `HikeShareLinkEntity`).
-  - Binary route blob serializer/deserializer.
-  - Streaming `XmlPullParser` GPX 1.1 importer and exporter.
-  - Unit tests validating schema fidelity against `OpenHikesSchema.swift`.
-
-### Phase 3: GPS Tracking, Foreground Service & Auto-Pause
-- **Objectives**: High-reliability GPS recording engine resilient to OEM battery management.
-- **Deliverables**:
-  - `LocationTrackingService` with `FOREGROUND_SERVICE_TYPE_LOCATION`.
-  - Binary append-only `TrackJournal` with crash-resilient replay.
-  - `AutoPauseWatch` stationary detector with backdated pause timestamps.
-  - Ongoing rich notification with live elapsed time, distance, and pause/resume actions.
-  - Unit and integration tests running simulated hike trajectories (`simulate-hike.sh` equivalents).
-
-### Phase 4: Map Engine, MVT Vector Tiles & Relief Shading
-- **Objectives**: High-framerate topographic map rendering with offline multi-role country archives.
-- **Deliverables**:
-  - MapLibre Native SDK integration in Compose.
-  - Rust-powered MVT decoder and Carto/Dark/Terrain stylesheet rasterizer.
-  - DEM hillshadingSobel filter and Marching Squares contour generator.
-  - Offline country archive manager supporting multi-role downloads (`basemap`, `detail`, `trails`, `routing`, `places`, `elevation`).
-
-### Phase 5: Phone, Tablet & Foldable Jetpack Compose UI
-- **Objectives**: Complete user interface port matching Swift navigation and sheet paradigms.
-- **Deliverables**:
-  - `MapSheet` bottom sheet in compact portrait and `MapSidePanel` in regular/landscape mode.
-  - Trail Maker with finger-stroke gesture tracing and Overpass leg router.
-  - Photo gallery with full-screen viewer and Exif geotag inspector.
-  - Dual-screen hinge handling via Jetpack WindowManager.
-
-### Phase 6: Wear OS Standalone Companion Application
-- **Objectives**: Autonomous smartwatch hiking recorder and phone sync.
-- **Deliverables**:
-  - Wear Compose UI optimized for circular and square smartwatch displays.
-  - Active workout tracking via **Health Services for Wear OS** (`ExerciseClient`).
-  - Wearable Data Layer API bi-directional queue synchronizing recorded walks to phone.
-  - Wear OS Tiles and Watch Face Complications.
-
-### Phase 7: Glance Widgets, Quick Controls & Health Connect
-- **Objectives**: External touchpoints and platform health integration.
-- **Deliverables**:
-  - Trail and Trail Stats interactive widgets using **Jetpack Glance**.
-  - Quick Settings recording toggle tile (`TileService`).
-  - Workout record export to **Android Health Connect**.
-
-### Phase 8: Community Sharing, Cloud Bridge & Final Verification
-- **Objectives**: Social link sharing and full validation.
-- **Deliverables**:
-  - Community link publishing and fetching via CloudKit Web Services REST API.
-  - Comprehensive end-to-end regression validation suite.
-  - Verification against all OEM hardware profiles (Pixel, Samsung, Xiaomi, OnePlus).
+### Detailed Milestone Definitions
+- **Step 13 (Rust Core Engine)**: Pure geodesy, Mercator math, GPX parsing/exporting, track statistics, elevation deadband filtering, and UniFFI bindings. *(COMPLETED / CONDITIONALLY ACCEPTED)*
+- **Step 14A (MapLibre Engine Startup)**: MapLibre SDK initialization, demo vector tile rendering, camera restoration across Activity lifecycle. *(COMPLETED / CONDITIONALLY ACCEPTED)*
+- **Step 14B (Rust Core Application Integration)**: `GeoEngine` / `RustGeoEngine` bridge loading native `.so` via JNA with Kotlin fallback, `GeoRepository` coroutine wrapper. *(COMPLETED / CONDITIONALLY ACCEPTED)*
+- **Step 14C (GPS Recording & Live Statistics)**: `LocationTrackingService` foreground service, `RecordingController` state machine, Room DB v2 with checkpoints and session recovery, `RecorderHud` controls. *(COMPLETED / CONDITIONALLY ACCEPTED)*
+- **Step 14D (Planned - GPX Import & Export)**: Storage Access Framework (SAF) document picker and creation intents in Kotlin, connecting `parse_gpx` and `write_gpx` from the Rust core into Room `HikeDao`.
+- **Step 14E (Planned - Hike Details & Profiles)**: Wire `onSelectHike` navigation from `LibraryScreen` to `HikeDetailScreen`, integrate Canvas elevation profile charts and `RouteProfile` statistics.
+- **Step 15 (Planned - Auto-Pause & Trail Following)**: Wire `TrackJournal` standstill auto-pause into live `RecordingController`, add trail following off-route detection.

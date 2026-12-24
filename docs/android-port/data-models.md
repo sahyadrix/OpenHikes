@@ -1,6 +1,13 @@
 # OpenHikes Android & Wear OS Port: Data Models & Persistence
 
-This document details the complete data model mapping from SwiftData and Swift Codable structs to Android Room (SQLite) entities, Kotlin data classes, and Protocol Buffers.
+| | |
+|---|---|
+| **Repository** | `sahyadrix/OpenHikes` (fork of `ZsomborRajki/OpenHikes`, remote `upstream`) |
+| **Branch** | `feature/android-port` |
+| **Status** | Data model reference (Step 12 design with as-built Step 14C schema additions) |
+| **Last Reconciled** | 2026-12-24 |
+
+> **Planning & Data Model Reference**: This document maps SwiftData models to Room SQLite entities. Sections 1–4 record the Step 12 planning design; Section 6 documents the actual as-built Room database schema (v2) implemented in Step 14C.
 
 ---
 
@@ -10,28 +17,49 @@ This document details the complete data model mapping from SwiftData and Swift C
 erDiagram
     HIKE ||--o{ TRAIL_POINT : contains
     HIKE ||--o{ HIKE_PHOTO : contains
-    HIKE ||--o{ HIKE_SHARE_LINK : has
     HIKE ||--|| HIKE_LOCAL_STATE : mirrors_device_state
-    TRAIL_DRAFT ||--o{ TRAIL_STOP : drafts
+    RECORDING_SESSION ||--o{ RECORDING_POINT : captures
 
     HIKE {
         string id PK
-        string name
-        int64 createdAt
-        string summary
-        float8 durationSeconds
-        blob routeBlob
-        blob rawRouteBlob
-        blob originalRouteBlob
-        int isRecording
-        int lineRevision
+        string title
+        int64 startedAt
+        int64 endedAt
+        float8 distanceMeters
+        int64 durationSeconds
+        float8 elevationGainMeters
+        float8 elevationLossMeters
+    }
+
+    RECORDING_SESSION {
+        string id PK
+        int64 startedAt
+        int64 endedAt
+        string status
+        int64 elapsedMs
+        float8 distanceMeters
+        int pointCount
+        int64 updatedAt
+    }
+
+    RECORDING_POINT {
+        int id PK
+        string sessionId FK
+        int sequence
+        int64 timestampMs
+        float8 latitude
+        float8 longitude
+        float8 altitude
+        float8 accuracy
+        float8 speed
+        int isPauseBoundary
     }
 
     HIKE_LOCAL_STATE {
         string hikeId PK
         int ownsRecordingDraft
-        blob walkInProgress
-        blob tileClaims
+        string activeWalkPayload
+        string tileClaimsPayload
         int healthOwed
     }
 
@@ -52,161 +80,108 @@ erDiagram
         string hikeId FK
         string placeId
         string filePath
+        string thumbnailPath
         int64 capturedAt
         float8 latitude
         float8 longitude
         string license
     }
-
-    HIKE_SHARE_LINK {
-        string linkId PK
-        string hikeId FK
-        string digest
-        int64 createdAt
-        int isConfirmed
-    }
 ```
 
 ---
 
-## 2. Granular Model Definitions
+## 2. Granular Model Definitions (Step 12 Baseline)
 
-### 2.1 `Hike` Entity (Primary Model)
+### 2.1 `HikeEntity`
+```kotlin
+@Entity(tableName = "hikes")
+data class HikeEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+    @ColumnInfo(name = "ended_at") val endedAt: Long,
+    @ColumnInfo(name = "distance_meters") val distanceMeters: Double,
+    @ColumnInfo(name = "duration_seconds") val durationSeconds: Long,
+    @ColumnInfo(name = "elevation_gain_meters") val elevationGainMeters: Double = 0.0,
+    @ColumnInfo(name = "elevation_loss_meters") val elevationLossMeters: Double = 0.0
+)
+```
 
-- **Swift Model (`OpenHikesData/Hikes/Hike.swift`)**:
-  ```swift
-  @Model final class Hike {
-      @Attribute(.unique) var id: UUID
-      var name: String
-      var createdAt: Date
-      var summary: String
-      var durationSeconds: Double
-      @Attribute(.externalStorage) var route: RouteData?
-      @Attribute(.externalStorage) var rawRoute: RouteData?
-      @Attribute(.externalStorage) var originalRoute: RouteData?
-      var isRecording: Bool
-      var lineRevision: Int
-      @Relationship(deleteRule: .cascade) var places: [TrailPoint]
-      @Relationship(deleteRule: .cascade) var photos: [HikePhoto]
-      @Relationship(deleteRule: .cascade) var shareLinks: [HikeShareLink]
-  }
-  ```
-- **Android Room Entity (`core:database/entity/HikeEntity.kt`)**:
-  ```kotlin
-  @Entity(tableName = "hikes")
-  data class HikeEntity(
-      @PrimaryKey val id: String = UUID.randomUUID().toString(),
-      val name: String,
-      @ColumnInfo(name = "created_at") val createdAt: Long,
-      val summary: String,
-      @ColumnInfo(name = "duration_seconds") val durationSeconds: Double,
-      @ColumnInfo(name = "route_file_path") val routeFilePath: String?,
-      @ColumnInfo(name = "raw_route_file_path") val rawRouteFilePath: String?,
-      @ColumnInfo(name = "original_route_file_path") val originalRouteFilePath: String?,
-      @ColumnInfo(name = "is_recording") val isRecording: Boolean,
-      @ColumnInfo(name = "line_revision") val lineRevision: Int
-  )
-  ```
-- **Storage Strategy for Route Blobs**:
-  - Instead of bloating SQLite table pages with multi-megabyte coordinate arrays, route geometries are serialized as compressed Protocol Buffer streams (`.pbf` or `.bin`) saved in `app_files/routes/{id}.bin`, with the file path stored in `routeFilePath`.
+### 2.2 `HikeLocalStateEntity` (Device-Local Unmirrored)
+```kotlin
+@Entity(
+    tableName = "hike_local_state",
+    foreignKeys = [
+        ForeignKey(
+            entity = HikeEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["hike_id"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class HikeLocalStateEntity(
+    @PrimaryKey @ColumnInfo(name = "hike_id") val hikeId: String,
+    @ColumnInfo(name = "owns_recording_draft") val ownsRecordingDraft: Boolean,
+    @ColumnInfo(name = "active_walk_payload") val activeWalkPayload: String?,
+    @ColumnInfo(name = "tile_claims_payload") val tileClaimsPayload: String?,
+    @ColumnInfo(name = "health_owed") val healthOwed: Boolean
+)
+```
 
----
+### 2.3 `TrailPointEntity` (Waypoints & POIs)
+```kotlin
+@Entity(
+    tableName = "trail_points",
+    foreignKeys = [
+        ForeignKey(
+            entity = HikeEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["hike_id"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("hike_id")]
+)
+data class TrailPointEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    @ColumnInfo(name = "hike_id") val hikeId: String,
+    val latitude: Double,
+    val longitude: Double,
+    val elevation: Double?,
+    val name: String,
+    val kind: String,
+    @ColumnInfo(name = "wikidata_id") val wikidataId: String?,
+    @ColumnInfo(name = "sequence_index") val sequenceIndex: Int
+)
+```
 
-### 2.2 `HikeLocalState` Entity (Device-Local Unmirrored)
-
-- **Swift Model (`OpenHikesData/Hikes/HikeLocalState.swift`)**:
-  ```swift
-  @Model final class HikeLocalState {
-      @Attribute(.unique) var hikeID: UUID
-      var ownsRecordingDraft: Bool
-      var activeWalkJSON: Data?
-      var tileClaimsJSON: Data?
-      var healthOwed: Bool
-  }
-  ```
-- **Android Room Entity (`core:database/entity/HikeLocalStateEntity.kt`)**:
-  ```kotlin
-  @Entity(
-      tableName = "hike_local_state",
-      foreignKeys = [
-          ForeignKey(
-              entity = HikeEntity::class,
-              parentColumns = ["id"],
-              childColumns = ["hike_id"],
-              onDelete = ForeignKey.CASCADE
-          )
-      ]
-  )
-  data class HikeLocalStateEntity(
-      @PrimaryKey @ColumnInfo(name = "hike_id") val hikeId: String,
-      @ColumnInfo(name = "owns_recording_draft") val ownsRecordingDraft: Boolean,
-      @ColumnInfo(name = "active_walk_payload") val activeWalkPayload: String?,
-      @ColumnInfo(name = "tile_claims_payload") val tileClaimsPayload: String?,
-      @ColumnInfo(name = "health_owed") val healthOwed: Boolean
-  )
-  ```
-
----
-
-### 2.3 `TrailPoint` & `TrailPlace` (Waypoints & POIs)
-
-- **Android Room Entity (`core:database/entity/TrailPointEntity.kt`)**:
-  ```kotlin
-  @Entity(
-      tableName = "trail_points",
-      foreignKeys = [
-          ForeignKey(
-              entity = HikeEntity::class,
-              parentColumns = ["id"],
-              childColumns = ["hike_id"],
-              onDelete = ForeignKey.CASCADE
-          )
-      ],
-      indices = [Index("hike_id")]
-  )
-  data class TrailPointEntity(
-      @PrimaryKey val id: String = UUID.randomUUID().toString(),
-      @ColumnInfo(name = "hike_id") val hikeId: String,
-      val latitude: Double,
-      val longitude: Double,
-      val elevation: Double?,
-      val name: String,
-      val kind: String, // OSM kind: peak, view, water, shelter, campsite, custom
-      @ColumnInfo(name = "wikidata_id") val wikidataId: String?,
-      @ColumnInfo(name = "sequence_index") val sequenceIndex: Int
-  )
-  ```
-
----
-
-### 2.4 `HikePhoto` (Geotagged Photos)
-
-- **Android Room Entity (`core:database/entity/HikePhotoEntity.kt`)**:
-  ```kotlin
-  @Entity(
-      tableName = "hike_photos",
-      foreignKeys = [
-          ForeignKey(
-              entity = HikeEntity::class,
-              parentColumns = ["id"],
-              childColumns = ["hike_id"],
-              onDelete = ForeignKey.CASCADE
-          )
-      ],
-      indices = [Index("hike_id")]
-  )
-  data class HikePhotoEntity(
-      @PrimaryKey val id: String = UUID.randomUUID().toString(),
-      @ColumnInfo(name = "hike_id") val hikeId: String,
-      @ColumnInfo(name = "place_id") val placeId: String?,
-      @ColumnInfo(name = "file_path") val filePath: String,
-      @ColumnInfo(name = "thumbnail_path") val thumbnailPath: String,
-      @ColumnInfo(name = "captured_at") val capturedAt: Long,
-      val latitude: Double,
-      val longitude: Double,
-      val license: String?
-  )
-  ```
+### 2.4 `HikePhotoEntity` (Geotagged Photos)
+```kotlin
+@Entity(
+    tableName = "hike_photos",
+    foreignKeys = [
+        ForeignKey(
+            entity = HikeEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["hike_id"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("hike_id")]
+)
+data class HikePhotoEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    @ColumnInfo(name = "hike_id") val hikeId: String,
+    @ColumnInfo(name = "place_id") val placeId: String?,
+    @ColumnInfo(name = "file_path") val filePath: String,
+    @ColumnInfo(name = "thumbnail_path") val thumbnailPath: String,
+    @ColumnInfo(name = "captured_at") val capturedAt: Long,
+    val latitude: Double,
+    val longitude: Double,
+    val license: String?
+)
+```
 
 ---
 
@@ -218,50 +193,68 @@ erDiagram
 data class RouteCoordinate(
     val latitude: Double,
     val longitude: Double,
-    val altitudeMeters: Double?,
-    val timestampSeconds: Double?,
-    val horizontalAccuracyMeters: Float?
+    val altitudeMeters: Double? = null,
+    val timestampSeconds: Double? = null,
+    val horizontalAccuracyMeters: Float? = null
 )
-
-data class RouteProfile(
-    val coordinates: List<RouteCoordinate>,
-    val cumulativeDistancesMeters: DoubleArray,
-    val totalDistanceMeters: Double,
-    val elevationGainMeters: Double,
-    val elevationLossMeters: Double,
-    val boundingBox: GeoBoundingBox
-)
-```
-
-### 3.2 `TrackJournal` & Append-Only Record Format
-During live tracking, the GPS engine writes directly to an append-only binary journal file:
-```text
-[Header: Magic(4B) | Version(2B) | HikeID(16B)]
-[Record: Type(1B) | Timestamp(8B) | Lat(8B) | Lon(8B) | Alt(4B) | Acc(4B) | Speed(4B)]
-[Record Type 0x01 = GPS_FIX]
-[Record Type 0x02 = PAUSE_BOUNDARY (Backdated)]
-[Record Type 0x03 = RESUME_BOUNDARY]
-[Record Type 0x04 = PHOTO_MARKER]
-[Record Type 0x05 = WAYPOINT_MARKER]
 ```
 
 ---
 
-## 4. Cross-Process & Watch Sync Payloads
+## 4. As-Built Room Database Schema (Step 14C)
 
-| Payload Struct | Kotlin Representation | Serialization Target |
-|---|---|---|
-| `SharedTrailSnapshot` | `data class SharedTrailSnapshot(...)` | JSON / Kotlinx Serialization via DataStore / Wearable DataClient |
-| `SharedRecordingSnapshot` | `data class SharedRecordingSnapshot(...)` | JSON / Kotlinx Serialization |
-| `WatchRecordedWalk` | `data class WatchRecordedWalk(...)` | Protocol Buffers via Wearable ChannelClient (binary transfer) |
-| `WatchSentHike` | `data class WatchSentHike(...)` | Protocol Buffers (Route profile + Waypoints) |
+The live Room database (`OpenHikesDatabase`) is defined in `android/core/database/src/main/kotlin/app/openhikes/core/database/OpenHikesDatabase.kt`:
 
----
+- **Database Version**: `2` (`exportSchema = false`)
+- **Entities Registered (6)**:
+  1. `HikeEntity` (`hikes` table)
+  2. `HikeLocalStateEntity` (`hike_local_state` table)
+  3. `TrailPointEntity` (`trail_points` table)
+  4. `HikePhotoEntity` (`hike_photos` table)
+  5. `RecordingSessionEntity` (`recording_sessions` table)
+  6. `RecordingPointEntity` (`recording_points` table)
 
-## 5. Schema Evolution & Migration Strategy
+### Step 14C Recording Entities
+```kotlin
+@Entity(tableName = "recording_sessions")
+data class RecordingSessionEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+    @ColumnInfo(name = "ended_at") val endedAt: Long? = null,
+    val status: String,
+    @ColumnInfo(name = "elapsed_ms") val elapsedMs: Long,
+    @ColumnInfo(name = "distance_meters") val distanceMeters: Double,
+    @ColumnInfo(name = "point_count") val pointCount: Int,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long
+)
 
-1. **Room Migrations**:
-   - `AutoMigration` used for simple additive column migrations.
-   - Explicit `Migration(1, 2)` scripts for table restructuring or relationship index adjustments.
-2. **Backward Compatibility**:
-   - Route blob files include an internal version byte (`0x01`) allowing the decompression and parsing layer to support future topological extensions without database table alterations.
+@Entity(
+    tableName = "recording_points",
+    foreignKeys = [
+        ForeignKey(
+            entity = RecordingSessionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["session_id"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["session_id", "sequence"], unique = true)
+    ]
+)
+data class RecordingPointEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "session_id") val sessionId: String,
+    val sequence: Int,
+    @ColumnInfo(name = "timestamp_ms") val timestampMs: Long,
+    val latitude: Double,
+    val longitude: Double,
+    val altitude: Double? = null,
+    val accuracy: Float? = null,
+    val speed: Float? = null,
+    @ColumnInfo(name = "is_pause_boundary") val isPauseBoundary: Boolean = false
+)
+```
+
+### Migration `MIGRATION_1_2`
+Executes SQL `CREATE TABLE IF NOT EXISTS recording_sessions` and `recording_points` with unique index on `(session_id, sequence)`.
