@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc e12d0287dd8c4d76c11f1aede708558de3c680b677813d41ac7858ab60c07cc4 # shrinks to points = [RecordingPoint { lat: 47.005, lon: 11.005, timestamp: 1700000001.0, horizontal_accuracy: 0.0, elevation: None, course: None, speed: None, flags: 0 }, RecordingPoint { lat: 47.005, lon: 11.005, timestamp: 1700000002.0, horizontal_accuracy: 0.0, elevation: None, course: None, speed: None, flags: 0 }], graph = TrailGraph { nodes: [GraphNode { id: 0, lat: 47.0, lon: 11.0 }, GraphNode { id: 1, lat: 47.0, lon: 11.0 }], edges: [] }
+cc d4ef8c8a09bd7e66b63e611f453e5425ff92740d9980c6634d8b1c58c9ae1f1d # shrinks to count = 7, max = 2, picks = [0]
+cc 7bd5038517e657b8fd792f3222c5024f47408a71cd489054d6a2faad856fb706 # shrinks to route = [(-1.2377868993058713e308, 0.0, None, None, false, false, false), (0.0, 0.0, None, None, false, false, false)], fixes = [], distances = [3.915155486158314e285], total = 0.0

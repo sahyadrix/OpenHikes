@@ -1,0 +1,83 @@
+name: Swift parity (Rust core)
+
+# Generates real Swift output with ParityDumpTests and compares the Rust core to it.
+# Manual only: it needs a macOS runner with the pinned Xcode. NOT YET RUN.
+# Parity may be claimed only when this job is green AND the log of the compare step
+# shows "swift golden: largest relative length deviation ..." rather than "SKIPPED".
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+  IOS_SIMULATOR: iPhone 18 Pro
+
+jobs:
+  swift-parity:
+    name: Swift output vs Rust core
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/verify-xcode
+
+      - name: Choose the simulator
+        id: sim
+        run: |
+          source Scripts/lib/simulator.sh
+          udid="$(sdk_simulator_udid "$IOS_SIMULATOR")"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Boot the simulator
+        run: |
+          xcrun simctl boot "${{ steps.sim.outputs.udid }}" || true
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+
+      # The target directory is file-system synchronized: copying the file adds the test.
+      - name: Add ParityDumpTests to the app's test target
+        run: |
+          cp android/core/rust-core/native/parity/swift/ParityDumpTests.swift \
+             OpenHikesTests/Hikes/ParityDumpTests.swift
+
+      # xcodebuild forwards only TEST_RUNNER_-prefixed variables to the test process.
+      - name: Dump Swift's results
+        env:
+          TEST_RUNNER_OPENHIKES_FIXTURES: ${{ github.workspace }}/android/core/rust-core/native/fixtures
+          TEST_RUNNER_OPENHIKES_PARITY_OUT: ${{ github.workspace }}/android/core/rust-core/native/parity/golden/swift.json
+        run: |
+          set -o pipefail
+          xcodebuild test -project OpenHikes.xcodeproj -scheme OpenHikes \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath DerivedData \
+            -only-testing:'OpenHikesTests/ParityDumpTests/dump()' \
+            | xcbeautify --renderer github-actions --disable-logging
+
+      # The Rust test returns success when swift.json is absent, so absence must fail here.
+      - name: Require the dump
+        run: test -s android/core/rust-core/native/parity/golden/swift.json
+
+      - name: Install the pinned Rust toolchain
+        working-directory: android/core/rust-core/native
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Compare the Rust core with Swift's output
+        working-directory: android/core/rust-core/native
+        run: |
+          set -o pipefail
+          cargo test --locked -p openhikes-core --test parity_golden -- --nocapture | tee parity.log
+          if grep -q SKIPPED parity.log; then echo "swift.json was not read"; exit 1; fi
+          grep -q "swift golden: largest relative length deviation" parity.log
+
+      - name: Upload the Swift output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: swift-parity-golden
+          path: |
+            android/core/rust-core/native/parity/golden/swift.json
+            android/core/rust-core/native/parity.log
+          if-no-files-found: warn
+          retention-days: 14

@@ -1,0 +1,53 @@
+[package]
+name = "openhikes-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[features]
+# cargo-fuzz builds with the default features, so `libfuzzer` is on for it. The stable
+# replay (`cargo test --no-default-features`) leaves libFuzzer, which needs nightly and
+# a C++ toolchain, out entirely.
+default = ["libfuzzer"]
+libfuzzer = ["dep:libfuzzer-sys"]
+
+[dependencies]
+libfuzzer-sys = { version = "0.4", optional = true }
+arbitrary = { version = "1", features = ["derive"] }
+openhikes-core = { path = "../core" }
+
+# Its own workspace: cargo-fuzz needs nightly, which the pinned stable workspace
+# deliberately does not use.
+[workspace]
+
+[profile.release]
+debug = 1
+overflow-checks = true   # integer overflow is a finding here, as in production
+debug-assertions = true
+
+[[bin]]
+name = "gpx_parse"
+path = "fuzz_targets/gpx_parse.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "match_trace"
+path = "fuzz_targets/match_trace.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "numeric_surface"
+path = "fuzz_targets/numeric_surface.rs"
+required-features = ["libfuzzer"]
+test = false
+doc = false
+bench = false

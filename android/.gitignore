@@ -1,0 +1,15 @@
+# Gradle and Kotlin build state
+.gradle/
+.kotlin/
+build/
+
+# Per-machine: SDK path, IDE state, signing material
+local.properties
+.idea/
+*.iml
+*.jks
+*.keystore
+
+# Build products
+*.apk
+*.aab

@@ -1,0 +1,7 @@
+# Build products
+/target/
+/fuzz/target/
+/fuzz/artifacts/
+/fuzz/coverage/
+
+# Cargo.lock IS committed: it is what makes the build reproducible.

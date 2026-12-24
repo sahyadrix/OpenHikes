@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE gpx [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><gpx xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>&xxe;</name></metadata><trk><trkseg><trkpt lat="47.6" lon="12.8"/><trkpt lat="47.7" lon="12.9"/></trkseg></trk></gpx>

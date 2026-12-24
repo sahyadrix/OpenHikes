@@ -1,0 +1,28 @@
+[package]
+name = "openhikes-core"
+description = "Deterministic, memory-safe geographic core of OpenHikes (no network, no unsafe)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Pure-Rust libm: sin/cos/atan2/log/... are bit-identical on every target,
+# unlike the platform libm that `f64::sin` calls. See docs/NUMERICAL_DIFFERENCES.md.
+libm.workspace = true
+quick-xml.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+criterion.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[[bench]]
+name = "core"
+harness = false

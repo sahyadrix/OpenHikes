@@ -1,0 +1,314 @@
+# Step 13 — Rust Core: Remediation Report
+
+| | |
+|---|---|
+| Repository | `OpenHikes` (`c:\IBM_Bob\OpenHikes`, branch `main`; the `android/` tree is untracked; nothing was committed or pushed) |
+| Date | 2026-12-24 |
+| Input | `RUST_CORE_VERIFICATION_REPORT.md` (original verdict **PARTIALLY COMPLETE**, "not ready for next phase") |
+| Machine | Windows 11 x64, JDK 17.0.20, Gradle 8.11.1, AGP 8.7.3, NDK 26.1.10909125, build-tools 36.0.0, Rust via `cargo +stable-x86_64-pc-windows-gnu` (the pinned MSVC host cannot link here) |
+| Emulators | `system-images;android-35;default;x86_64` (4 KB pages) and `system-images;android-35;google_apis_ps16k;x86_64` (16 KB pages). Both x86_64 AVDs under WHPX. **No physical device, no arm64 runtime.** |
+
+Status values: PASS / PARTIAL / FAIL / BLOCKED. Tags: **[E]** executed this session, **[R]** read from source.
+
+## FINAL VERDICT: **PARTIALLY COMPLETE** (updated in the completion pass below)
+
+Every defect that could be fixed on this machine is fixed and re-verified: the library is packaged, built by Gradle, loaded and exercised on Android emulators (4 KB and 16 KB pages), 16 KB aligned, bounded against hostile counts, audited and benchmarked. **The application APK now builds and contains the Rust libraries (§0).** Three things cannot be closed here and are reported as **BLOCKED**, not claimed: Swift-vs-Rust parity against real Swift output (no Swift toolchain), coverage-guided fuzzing (libFuzzer does not build on Windows; no WSL, no Docker), and arm64 runtime (no arm64 device or usable emulator image). Runtime evidence covers **x86_64 only**. No workflow has been run on GitHub. Step 14 was not started.
+
+---
+
+## 0. Completion pass (2026-12-24): remaining Step 13 blockers
+
+Machine as above; Rust through `cargo +stable-x86_64-pc-windows-gnu`; Gradle with `-Popenhikes.rust.toolchain=stable-x86_64-pc-windows-gnu -Popenhikes.rust.profile=release`. Nothing was committed or pushed; no remote workflow was triggered.
+
+### 0.1 Task 1 — `:app:assembleDebug` — **PASS [E]**
+
+* **Reproduced** first: `:app:compileDebugKotlin` failed with `Cannot access 'androidx.room.RoomDatabase' which is a supertype of 'OpenHikesDatabase'` (`MainActivity.kt:45`) and `Unresolved reference 'Room'` (`OpenHikesApplication.kt:4,14`).
+* **Root cause:** `:core:database` declared `androidx.room:room-runtime` with `implementation`. `OpenHikesDatabase` is a public class that extends `RoomDatabase`, and `:app` calls `Room.databaseBuilder(...)`, so `:app` needs Room on its *compile* classpath; `implementation` hides it.
+* **Fix (one line, `android/core/database/build.gradle.kts`):** `implementation(libs.androidx.room.runtime)` → `api(libs.androidx.room.runtime)`. `room-ktx`, `kotlinx-coroutines-core`, the KSP compiler and `:core:model` stay `implementation`; `:app` gained no new direct dependency.
+* **Command** (from `android/`): `.\gradlew.bat :app:assembleDebug --no-daemon -Popenhikes.rust.toolchain=stable-x86_64-pc-windows-gnu -Popenhikes.rust.profile=release` → **BUILD SUCCESSFUL** (2m 7s). Also `.\gradlew.bat assembleDebug` (the CI command, all modules) → BUILD SUCCESSFUL.
+* APK: `android/app/build/outputs/apk/debug/app-debug.apk`, 58 881 829 B, SHA-256 `A66050EA85AF365E29717D345CF689AA01A7448333A0D5E3B9ADC4F621832C68`.
+
+### 0.2 Task 2 — application APK packaging — **PASS [E]**
+
+Inspected the **app** APK (not the androidTest APK).
+
+| Check | Result |
+|---|---|
+| Rust library name | `libopenhikes_ffi.so`; the generated `openhikes_ffi.kt` loads `"openhikes_ffi"` (JNA `Native.register`) |
+| ABIs with `libopenhikes_ffi.so` | arm64-v8a 876 896 B, armeabi-v7a 624 588 B, x86 1 051 692 B, x86_64 986 984 B |
+| JNA | `jna` 5.19.1 as `@aar`; `libjnidispatch.so` present for all four ABIs (plus legacy `armeabi`, `mips`, `mips64`, harmless); `com.sun.jna.Native` is in `classes3.dex` and `classes11.dex` |
+| Duplicates | none: no repeated `lib/**` entry name in the zip |
+| Storage | all `lib/*.so` stored uncompressed (compressed size = size) |
+| 16 KB ELF alignment (`llvm-readelf -lW`, NDK 26.1) | every `PT_LOAD` is `0x4000` for all 64-bit libraries (arm64-v8a and x86_64: `libopenhikes_ffi`, `libjnidispatch`, `libmaplibre`, `libandroidx.graphics.path`) **and** for the 32-bit Rust and JNA libraries. **Exception:** `libmaplibre.so` for armeabi-v7a and x86 is `0x1000` (third-party; 32-bit ABIs are outside Google Play's 16 KB requirement) |
+| `zipalign -c -P 16 -v 4 app-debug.apk` (build-tools 37.0.0) | every `lib/*.so` **OK**, `Verification successful` |
+
+### 0.3 Task 3 — Android integration — **PASS on x86_64 [E]; ARM64 BLOCKED**
+
+| Run | Command | Result |
+|---|---|---|
+| AOSP API 35 x86_64, 4 KB pages (`openhikes_api35`) | `.\gradlew.bat :core:rust-core:connectedDebugAndroidTest :app:installDebug …` | **28 / 28**, 0 failures/errors/skipped |
+| Google APIs API 35 x86_64, **16 KB pages** (`openhikes_api35_16k`, `getconf PAGE_SIZE` = 16384, kernel 6.6.50) | `.\gradlew.bat :core:rust-core:connectedDebugAndroidTest …` | **28 / 28**, 0 failures/errors/skipped |
+
+Covered by those 28 tests: native library load and UniFFI handshake, `isUsingNative`, Kotlin→Rust calls, typed Rust→Kotlin error propagation, GPX parse/round-trip and real fixtures, geographic calculations and coordinate validation, simplification, elevation, route profile, map matching, routing, watch tracker, concurrent calls.
+
+* **ARM64: BLOCKED.** Only x86_64 AVDs exist; no arm64 system image is installed, no physical device is attached, and the x86 host cannot run an arm64 Android 15 image at usable speed. Instrumented tests were **not** run on arm64-v8a, armeabi-v7a or x86. arm64 is verified at ELF/zip level only (§0.2).
+* **App launch (finding, not Step 13 code):** the installed app APK starts (`am start` Status ok) and then crashes with `MapLibreConfigurationException: Using MapView requires calling MapLibre.getInstance(...)` at `MapScreen.kt:29`. `MapLibre.getInstance` is never called anywhere in `android/`. This is a Step 12 skeleton defect, unrelated to Rust. Also, **no app code calls `OpenHikesCoreBridge` yet**, so Rust is proven at library level on Android and packaged in the app, but not exercised from the running app. Both were left alone (Step 14 / app integration).
+* The instrumented suite lives in `:core:rust-core`; there is no app-level instrumented test.
+
+### 0.4 Task 4 — Fuzzing — **BLOCKED (executed: stable replay only)**
+
+* Existing targets (`fuzz/fuzz_targets`): `gpx_parse` (malformed GPX, with `gpx.dict` and 30 seeds), `match_trace` (map matching), `numeric_surface` (everything numeric the FFI exposes).
+* **Gaps found against the requested priorities:** `validate_coordinates` and direct routing calls were not exercised. Added to the shared bodies in `fuzz/src/lib.rs`: `geo::validate_coordinates` in `numeric_surface`, and `Router::shortest_path` / `path_options` with hostile node ids and budgets in `match_trace_input`. Simplification (`rdp_indices`, `decimated_indices*`) was already covered.
+* **Linux execution unavailable:** no WSL (`wsl --status`: not installed), no Docker, `cargo fuzz` not installed; libFuzzer does not build on this Windows host. Nothing was fuzzed by libFuzzer. Duration of coverage-guided fuzzing: **0 s**. Findings: none (none could be produced).
+* **Executed instead (regression replay, not fuzzing):** `cargo +stable-x86_64-pc-windows-gnu test --locked --no-default-features --release` in `native/fuzz`: exit 0, **5 / 5** replay tests in 12.26 s, after the new target code (seed corpus, 4 000 mutated GPX inputs, 3 000 random GPX inputs, 3 000 structured matching/routing inputs, 3 000 structured numeric inputs).
+* **CI workflow added:** `.github/workflows/rust-fuzz.yml` (manual and weekly, ubuntu, nightly, `cargo fuzz run <target> -- -max_total_time=<s, default 300> -rss_limit_mb=2048 -max_len=65536 -timeout=10`, one job per target, artifacts and log uploaded). **Never run; its commands are unverified.**
+
+### 0.5 Task 5 — Swift parity — **BLOCKED**
+
+* No macOS, no Swift toolchain. `swift.json` does not exist and was not fabricated. **Swift parity is not claimed.**
+* **Format check (by reading, [R]):** every key `ParityDumpTests.swift` writes (`producer`, `fixtures[*].refused|tracks[*].{points, distance_meters, name, start, duration, moving_duration, low, high, gain, loss, average_mps, moving_average_mps, max_mps, leg_distances_first_20, rdp_kept, decimated_180, profile.{total_distance_meters, sample_count, middle, nearest_to_last}}`, `scenarios.{distance_cases, matching.{matched_trail_name, leg_count, points}}`) is read by `swift_golden_agrees_with_the_core` in `parity_golden.rs` with the same name and JSON type; a null `matched_trail_name` maps to `as_str() == None`. The Swift symbols it calls (`GPXImport.loadAll`, `HikeRouteStatistics`, `CommunityRouteOutline.simplify`, `decimatedIndices`, `RouteProfile`, `RouteGeometry.distanceMeters`, `TrailGraph(points:ways:)`, `FixtureWay`, `TrailMatcher.match(points:graph:)`) all exist in the repository with matching labels. **Neither the Swift file nor the Swift→Rust path has been compiled or executed.**
+* **Defect fixed:** the documented command passed `OPENHIKES_FIXTURES` / `OPENHIKES_PARITY_OUT` to `xcodebuild` unprefixed, which does not reach the test process. They must be `TEST_RUNNER_OPENHIKES_FIXTURES` / `TEST_RUNNER_OPENHIKES_PARITY_OUT`. Corrected in `ParityDumpTests.swift` (header comment) and `docs/NUMERICAL_DIFFERENCES.md`.
+* **CI workflow added:** `.github/workflows/swift-parity.yml` (manual, runner label `xcode-27` as used by `ci.yml`): copies the test into `OpenHikesTests/Hikes/`, runs `dump()`, **fails if `swift.json` is missing** (the Rust test otherwise returns success when it is absent), runs `parity_golden -- --nocapture`, **fails on `SKIPPED`**, uploads `swift.json`. **Never run.**
+
+### 0.6 Task 6 — GitHub Actions — **UNVERIFIED (not run)**
+
+Reviewed `.github/workflows/android-ci.yml` by reading; YAML of all three workflows parses. Not executed: pushing or dispatching needs your authorization, and the `gh` workflow was not used.
+
+| Item | Status |
+|---|---|
+| Rust toolchain installation | present (`rustup show active-toolchain \|\| rustup toolchain install`, both jobs; reads `rust-toolchain.toml`) |
+| Android SDK | relies on the `ubuntu-latest` image's preinstalled SDK/cmdline-tools; not installed by the workflow |
+| Android NDK | present (`sdkmanager "ndk;26.1.10909125"`), both jobs; the single `echo "y"` answers one licence prompt only, which the image's pre-accepted licences should make moot — unverified |
+| Gradle configuration | `setup-gradle@v3`, JDK 17, `chmod +x gradlew` |
+| Native library compilation | Gradle job: `buildRust<Variant>` runs `scripts/build-android.sh` on Linux (**that bash script has never run**); Rust job runs it directly and uploads `target/android` |
+| Kotlin compilation / unit tests | `:core:model:test :core:rust-core:test`, then `assembleDebug` |
+| Rust tests | `fmt --check`, `clippy -D warnings`, `cargo test --locked --workspace`, fuzz replay |
+| APK build | `assembleDebug` |
+| Artifact upload | **added**: APK (`openhikes-debug-apk`) and an ABI/JNA presence check on the APK |
+| Failure reporting | **added**: `gradle-reports` upload on failure (previously none) |
+| Not covered | instrumented tests (no emulator job), arm64, Swift, libFuzzer — the last two have their own manual workflows above |
+
+### 0.7 Final check results (this pass)
+
+| Check | Command | Result |
+|---|---|---|
+| Android APK build | `gradlew :app:assembleDebug` / `assembleDebug` | **PASS** |
+| Native packaging | §0.2 | **PASS** (app APK, 4 ABIs, 16 KB, no duplicates) |
+| Rust tests | `cargo +stable-x86_64-pc-windows-gnu test --workspace --release --locked` (in `native/`) | exit 0, **232 / 232**; `fmt --all --check` exit 0 |
+| Fuzz replay | see §0.4 | 5 / 5 |
+| Kotlin unit tests | `gradlew :core:model:test :core:database:testDebugUnitTest :core:rust-core:testDebugUnitTest` | BUILD SUCCESSFUL; 12 / 12 (`:core:database` has no tests) |
+| Android instrumentation | §0.3 | **28 / 28 on x86_64, 4 KB and 16 KB pages** |
+| ARM64 runtime | — | **BLOCKED** (not run) |
+| 16 KB compatibility | §0.2, §0.3 | **PASS** for Rust, JNA, MapLibre-64-bit and AndroidX libs (ELF + `zipalign -P 16` + runtime on a 16 KB kernel, x86_64); arm64 not run; third-party `libmaplibre.so` 32-bit is 4 KB |
+| Swift parity | — | **BLOCKED** |
+| Fuzzing | — | **BLOCKED** (replay only) |
+| GitHub Actions execution | — | **NOT RUN** |
+
+Verdict of this pass: **Step 13 is NOT COMPLETE.** Mandatory items still unverified: Swift parity (R-1), libFuzzer fuzzing (R-2), arm64 runtime (R-3), CI execution (R-5, R-7). The Room/app-APK blocker (R-4) is closed.
+
+---
+
+## 1. Issues resolved
+
+| ID | Original finding | Result |
+|---|---|---|
+| H-1 | Library not packaged; bridge not wired | **Resolved [E]** — §4, §5, §9 |
+| H-2 | No Android runtime verification | **Resolved for x86_64 [E]**; arm64/armv7/x86 and physical devices **not run** |
+| H-3 | 64-bit `.so` 4 KiB aligned | **Resolved [E]** — every `PT_LOAD` is `0x4000` in all four ABIs and in JNA's `libjnidispatch.so`; `zipalign -c -P 16` passes; 28/28 tests pass on a real 16 KB-page kernel |
+| H-4 | Swift parity not measured | **Not resolved — BLOCKED.** The dump and comparison were extended (§10) but have never run against Swift |
+| H-5 | No FFI tests for matching, routing, profile, tracker | **Resolved [E]** — 14 new Rust tests, 28 Kotlin instrumented tests |
+| M-1 | Unbounded allocation in `decimate*` | **Resolved [E]** — `MAX_INDEX_COUNT = 1_000_000`, typed `InputTooLarge` |
+| M-2 | `parse_gpx` copies the buffer before the size check | **Not fixable on the Rust side**; documented, Kotlin callers must guard (README) |
+| M-3 | Gradle task: no toolchain override, no wrapper | **Resolved [E]** — wrapper added, properties `openhikes.rust.*` |
+| M-4 | JNA minimum undocumented | **Resolved** — ≥ 5.17 documented, 5.19.1 pinned and tested |
+| M-5 | `cargo audit` / `deny` not run; fuzz not run | audit and deny **Resolved [E]**; `cargo fuzz` **BLOCKED** |
+| M-6 | Incomplete benchmarks | **Resolved [E]** — elevation and routing added; 15 benchmarks run |
+| M-7 | `TrackJournalTest` failing | **Resolved [E]** — production fix, test unchanged |
+| §13.10 | No public coordinate validator | **Resolved [E]** — `validate_coordinates` exported |
+| L-1, L-2 | RDP worst case; uniffi build crates | Unchanged, documented (not blocking) |
+
+## 2. Files modified
+
+All paths relative to `c:\IBM_Bob\OpenHikes`.
+
+**Rust (`android/core/rust-core/native/`)**
+* `core/src/error.rs`, `core/src/simplify.rs`, `core/src/geo.rs` — bounded decimation, `InputError::TooLarge`, `validate_coordinates`
+* `ffi/src/lib.rs`, `ffi/src/error.rs` — `decimate` returns `Result`; `validate_coordinates` exported; `CoreError::InputTooLarge`
+* `ffi/tests/smoke.rs` (updated), `ffi/tests/objects.rs` (**new**, 14 tests)
+* `core/tests/parity_golden.rs` — Swift-golden comparisons for profile, distance cases and matching; self-consistency test
+* `core/benches/core.rs` — elevation and routing benchmarks
+* `parity/swift/ParityDumpTests.swift` — profile and scenario dump (never compiled)
+* `scripts/build-android.ps1`, `scripts/build-android.sh` — 16 KB link flag; `-BuildType`, `-Abis`, `TOOLCHAIN`
+* `deny.toml` (**new**), `README.md`, `docs/NUMERICAL_DIFFERENCES.md`
+
+**Android (`android/`)**
+* `gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar` (**new**), `gradle/wrapper/gradle-wrapper.properties` (`networkTimeout` 120000)
+* `gradle/libs.versions.toml` — `jna 5.19.1`, `androidx-test-runner 1.7.0`
+* `core/rust-core/build.gradle.kts` — rewritten as an Android library with a per-variant `BuildRustAndroid` task
+* `core/rust-core/src/main/kotlin/.../OpenHikesCoreBridge.kt` — rewired to the generated API
+* `core/rust-core/src/androidTest/kotlin/.../RustCoreFunctionsInstrumentedTest.kt`, `RustCoreObjectsInstrumentedTest.kt` (**new**)
+* `core/model/src/main/kotlin/.../TrackJournal.kt` — header fix
+* `app/build.gradle.kts` — depends on `:core:rust-core`
+
+**Other:** `.github/workflows/android-ci.yml` (Rust, NDK and `chmod +x gradlew` steps for the Gradle job), `docs/android-port/RUST_CORE_VERIFICATION_REPORT.md` (status update), this report.
+
+## 3. Architecture changes
+
+* **One FFI architecture only:** UniFFI 0.33 + JNA, as before. No second binding path was introduced.
+* `:core:rust-core` changed from `kotlin.jvm` to an Android library (`com.android.library`, namespace `app.openhikes.core.rust`, minSdk 26, NDK 26.1.10909125).
+* The opt-in `buildRustAndroid` `Exec` task was replaced by a cacheable `BuildRustAndroid` task per variant (`buildRustDebug`, `buildRustRelease`), registered through `androidComponents.onVariants`; its output feeds `variant.sources.jniLibs` and `variant.sources.java`. Inputs: Rust sources, Cargo files, scripts, build type, ABIs, toolchain, API level, NDK version. The NDK path is derived as `sdkDirectory/ndk/<ndkVersion>` because `sdkComponents.ndkDirectory` resolved empty here.
+* **Mercator contract:** Rust `project_mercator` returns unit-square coordinates; Kotlin's `Mercator` uses EPSG:3857 metres. The bridge converts with `(ux − 0.5)·WORLD`, `(0.5 − uy)·WORLD`.
+* **Behaviour decisions:** `RouteProfile.match_fixes` and `WatchTracker.advance_batch` return `None` for a non-finite fix instead of raising (documented in tests). The bridge falls back to Kotlin only on `LinkageError`, and exposes `isUsingNative` so tests can prove which path ran.
+* The default JNA `Cleaner` path is used on Android (no `System.loadLibrary("openhikes_core")` any more).
+
+## 4. Native packaging results
+
+**Packaging [E].** APK inspected: `core/rust-core/build/outputs/apk/androidTest/debug/rust-core-debug-androidTest.apk` (the library's instrumentation APK).
+
+| ABI | `libopenhikes_ffi.so` | `libjnidispatch.so` | Stored uncompressed |
+|---|---|---|---|
+| arm64-v8a | 876 888 B | 165 992 B | yes |
+| armeabi-v7a | 624 580 B | 116 344 B | yes |
+| x86_64 | 986 976 B | 116 904 B | yes |
+| x86 | 1 051 684 B | 116 260 B | yes |
+
+JNA also ships legacy `armeabi`, `mips`, `mips64` copies of `libjnidispatch.so`; they are harmless.
+
+**Superseded by §0.1:** at the time of this section the `:app` APK was not produced: `:app:assembleDebug` failed in `:app:compileDebugKotlin` (`Cannot access 'androidx.room.RoomDatabase' … supertype of OpenHikesDatabase`, `Unresolved reference 'Room'`). Cause: `:core:database` declared Room with `implementation`. Fixed afterwards with `api`; the app APK builds and is inspected in §0.2.
+
+## 5. Gradle results
+
+| Command (from `android/`, `JAVA_HOME` = JDK 17) | Result |
+|---|---|
+| `gradle wrapper --gradle-version 8.11.1` | wrapper generated; distribution SHA-256 `f397b287…` matches the published checksum |
+| `gradlew :core:model:test :core:rust-core:testDebugUnitTest --no-daemon -Popenhikes.rust.toolchain=stable-x86_64-pc-windows-gnu -Popenhikes.rust.profile=release` | **exit 0**, BUILD SUCCESSFUL; task chain `buildRustDebug → compileDebugKotlin → testDebugUnitTest` [E] |
+| `gradlew :core:rust-core:connectedDebugAndroidTest …` | **BUILD SUCCESSFUL** on both AVDs (§7) |
+| `gradlew :app:assembleDebug …` | **FAILED** — pre-existing Room visibility defect (§4) |
+
+Environment limit: a first-time *debug* host build of `getrandom`'s build dependency needs a full mingw `dlltool`, which this machine lacks, so local runs use `-Popenhikes.rust.profile=release` even for the debug variant. The tests therefore ran against release-profile `.so` files. A Linux CI runner is unaffected; CI was not run.
+
+## 6. ABI and 16 KB results
+
+`llvm-readelf -lW` on the files inside the APK **[E]**:
+
+| ABI | `libopenhikes_ffi.so` LOAD `Align` | `libjnidispatch.so` LOAD `Align` |
+|---|---|---|
+| arm64-v8a | `0x4000` ×4 | `0x4000` ×2 |
+| x86_64 | `0x4000` ×4 | `0x4000` ×2 |
+| armeabi-v7a | `0x4000` ×4 | `0x4000` ×2 |
+| x86 | `0x4000` ×4 | `0x4000` ×2 |
+
+* Fix: `-Clink-arg=-Wl,-z,max-page-size=16384` in both build scripts (previously `0x1000`).
+* `zipalign -c -P 16 -v 4` (build-tools 36.0.0) on the APK: every `lib/*.so` entry **OK**, `Verification successful`, exit 0 **[E]**.
+* **Runtime on 16 KB pages [E]:** AVD `openhikes_api35_16k`, `getconf PAGE_SIZE` = 16384, kernel `6.6.50-android15`, x86_64. 28/28 instrumented tests pass (§7).
+* Google Play's 16 KB requirement concerns 64-bit ABIs; arm64-v8a was verified at ELF/zip level only, not at runtime.
+
+## 7. Rust, Kotlin and instrumentation test results
+
+**Rust** — final run after the last source edit, `cargo +stable-x86_64-pc-windows-gnu … --locked`:
+
+| Command | Exit | Result |
+|---|---|---|
+| `cargo fmt --all --check` | 0 | clean (after `cargo fmt --all` reformatted the newly added test code; an earlier check exited 1 for that reason) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | 0 | clean |
+| `cargo test --workspace` | 0 | **232 / 232** |
+| `cargo test --workspace --release` | 0 | **232 / 232** |
+| `cargo build --workspace --release` | 0 | OK |
+| `cargo test --no-default-features --release --manifest-path fuzz/Cargo.toml` | 0 | 5 / 5 replay tests |
+
+Breakdown (debug = release): lib 158, `fixtures_gpx` 15, `gpx_fuzz_corpus` 13, `parity_golden` 3, `properties` 24, `ffi/tests/objects.rs` 14, `ffi/tests/smoke.rs` 5. Original audit: 210. New: +7 core safety tests, +14 FFI object tests, +1 parity self-consistency test. No coverage tool was run, so no percentage is claimed.
+
+**Kotlin unit (host JVM)** — `:core:model:test` and `:core:rust-core:testDebugUnitTest`, exit 0: `AutoPauseWatchTest` 1, `GeodesyTest` 2, `HikeFormattersTest` 2, `MercatorTest` 2, `RouteProfileTest` 2, **`TrackJournalTest` 1**, `OpenHikesCoreBridgeTest` 2 = 12 / 12, 0 failures. (Original: 9/10 on the model suite.) These run on a desktop JVM and **do not prove Android runtime**.
+
+**Kotlin instrumented (Android)** — `RustCoreFunctionsInstrumentedTest` (+ objects), 28 tests, 0 failures, 0 errors, 0 skipped:
+
+| AVD | Page size | Result |
+|---|---|---|
+| `openhikes_api35` (AOSP, API 35, x86_64) | 4096 | 28 / 28 **[E]** |
+| `openhikes_api35_16k` (`google_apis_ps16k`, API 35, x86_64) | 16384 | 28 / 28 **[E]** |
+
+Covered: library load and UniFFI handshake, `isUsingNative`, `pathLength`/`legDistances`, GPX parse and round-trip, two real fixtures (330 and 507 points), typed error propagation, coordinate validation, RDP and bounded decimation, elevation, `RouteProfileHandle`, `WatchTrackerHandle`, `TrailGraphIndex` matching, routing, and concurrent calls. Fixtures are served as test assets.
+
+Not run: arm64-v8a, armeabi-v7a and x86 at runtime; any physical device; instrumented tests against a *debug-profile* `.so` (host limit, §5).
+
+## 8. Kotlin–Rust interoperability
+
+* **PASS on x86_64 Android, 4 KB and 16 KB pages [E]**, release-profile library, JNA 5.19.1.
+* The earlier desktop-JVM driver (11/11 with JNA 5.17.0) was not rerun with 5.19.1; it is superseded by the emulator runs.
+* JNA's `Cleaner` fallback is what Android uses; no leak or lifecycle failure appeared in the object tests, but a long-running leak test was not performed.
+* Not demonstrated: ABI selection on an arm64 device, Play/AAB packaging, ProGuard/R8 behaviour (JNA needs keep rules in a minified build; none are configured because `:app` does not build yet).
+
+## 9. Packaging verdict
+
+Native packaging **PASS** at library level (all four ABIs, uncompressed, 16 KB aligned, verified in the APK) **and, since §0.2, in the application APK.**
+
+## 10. Swift parity results — **BLOCKED**
+
+* `parity/golden/swift.json` does **not** exist; no Swift toolchain was available (Windows). No file was fabricated.
+* `ParityDumpTests.swift` now also dumps `RouteProfile` figures (total length, sample count, midpoint, nearest point to the last fix), five haversine cases (equator, antimeridian, pole, identical points, ordinary leg) and one trail-matching scenario. **It has never been compiled or run.**
+* `parity_golden.rs` gained the matching comparison code for all of the above. When `swift.json` is absent the Swift test prints `SKIPPED` and returns; **that branch has never executed against Swift output**. A Rust-only test (`matching_scenario_is_self_consistent`) pins the matching scenario's shape and is not Swift evidence.
+* Existing evidence, unchanged: Python reference vs Rust on 19 tracks, largest relative length deviation **2.47e-15**; algorithm-by-algorithm reading of four Swift files.
+* To close it: on a Mac run the command in `docs/NUMERICAL_DIFFERENCES.md` §1, then `cargo test -p openhikes-core --test parity_golden`.
+
+## 11. Security findings
+
+| Item | Result |
+|---|---|
+| `cargo audit` 0.23.0 (`audit --file Cargo.lock`), 140 crates | **exit 0, 0 vulnerabilities.** 1 warning: RUSTSEC-2026-0374 `basic-toml` 0.1.10 unmaintained, reached only through `uniffi_bindgen → askama_derive` (build-time, not linked into the `.so`). The binary's SHA-256 could not be checked: no checksum is published for this release |
+| `cargo deny` 0.22.3 (`check`) with the new `deny.toml` | **exit 0**: advisories ok, bans ok, licenses ok, sources ok. Warnings only: duplicate `syn`, `windows-link`, `windows-sys`; unused license allowances. Binary SHA-256 verified |
+| `cargo fuzz` | **BLOCKED** — libFuzzer does not build on Windows; no WSL. The 5 replay tests over the committed corpus are a regression check, **not** fuzzing |
+| M-1 allocation bound | Fixed: counts above 1 000 000 return `InputTooLarge` instead of allocating up to ~32 GB; 7 tests |
+| M-2 | Open, documented: UniFFI copies the `ByteArray` before Rust checks the 32 MiB cap. Mitigation is on the Kotlin caller |
+| MPL-2.0 | The 9 `uniffi*` crates are MPL-2.0 and are linked into the shipped library; license policy owner should confirm |
+| `unsafe` | None hand-written; core `forbid`, ffi `deny` |
+
+Open and unverified: Kotlin-side input guard for M-2 was **not** added (out of the Rust scope), L-1 worst-case RDP not measured.
+
+## 12. Benchmarks
+
+`cargo +stable-x86_64-pc-windows-gnu bench -p openhikes-core --bench core --locked -- --quick`, exit 0, run with no emulator or Gradle process active. Criterion `--quick` (low / estimate / high). Desktop numbers only; **no Android device timings exist** and no Kotlin or Swift comparison, so no speed-up claim is made.
+
+| Benchmark | Time |
+|---|---|
+| `geometry/haversine_path_length_100k` | 4.11 / 4.17 / 4.19 ms |
+| `geometry/route_statistics_100k` | 22.9 / 23.0 / 23.3 ms |
+| `geometry/rdp_100k_tolerance_5m` | 78.4 / 80.3 / 80.8 ms |
+| `geometry/decimate_100k_to_1000` | 2.92 / 2.94 / 3.04 µs |
+| `geometry/mercator_project_batch_100k` | 1.80 / 1.82 / 1.89 ms |
+| `elevation/summarize_100k` (new) | 0.559 / 0.563 / 0.581 ms |
+| `elevation/despiked_100k` (new) | 2.77 / 2.79 / 2.84 ms |
+| `gpx/parse_100k_points` | 92.5 / 96.6 / 97.6 ms |
+| `spatial/edge_grid_build_20k` | 1.04 / 1.07 / 1.07 ms |
+| `spatial/edge_grid_query_1000` | 84.4 / 84.9 / 87.0 µs |
+| `spatial/graph_index_build_lattice_60` | 2.41 / 2.49 / 2.51 ms |
+| `spatial/graph_candidates` | 22.9 / 22.9 / 22.9 µs |
+| `routing/shortest_path_corner_to_corner_lattice_60` (new) | 1.11 / 1.12 / 1.15 ms |
+| `routing/path_options_3_lattice_60` (new) | 41.2 / 41.5 / 42.8 ms |
+| `matching/match_trace_1000_fixes_lattice_60` | 229 / 236 / 238 ms |
+
+The same benchmarks differ by up to ~60 % from the earlier audit's run (`match_trace` 187 ms then, 236 ms now) — `--quick` noise on a laptop. Treat each as ±30 %.
+
+## 13. Remaining blockers
+
+| ID | Status | Item | Needed to close |
+|---|---|---|---|
+| R-1 | BLOCKED | Swift functional parity (no `swift.json`) | A Mac with Xcode; run `ParityDumpTests`, then `parity_golden` |
+| R-2 | BLOCKED | Coverage-guided fuzzing | Linux/macOS with nightly `cargo fuzz` |
+| R-3 | Open | arm64-v8a / armeabi-v7a / x86 runtime; physical-device run | An arm64 device or emulator image; the instrumented suite is ready |
+| R-4 | **Closed (§0.1)** | `:app:assembleDebug` failed because `:core:database` hid `room-runtime` behind `implementation` | Fixed with `api(libs.androidx.room.runtime)`; app APK inspected in §0.2 |
+| R-5 | Open | Debug-profile Rust build not possible on this Windows host | Linux CI or a full mingw `dlltool`; CI job was edited but **never run** |
+| R-6 | Open | M-2 Kotlin-side size guard; ProGuard/R8 keep rules for JNA | Step 14 / app integration |
+| R-7 | Open | `build-android.sh` (bash) is untested here | Run it once on Linux/macOS |
+| R-8 | Note | `OpenHikes/AGENTS.md` shows as modified (2 000+ lines replaced by a 4.8 KB file identical to `c:\IBM_Bob\AGENTS.md`), written before this work and not touched by it. `git checkout -- AGENTS.md` inside `OpenHikes` restores it if unintended | User decision |
+
+## 14. Side effects and cleanup
+
+* Created under `%TEMP%`: audit tools, logs, a Gradle distribution cache entry under `%USERPROFILE%\.gradle`, two AVDs and two SDK system images under the Android SDK (outside the repository).
+* Gradle runs created `android/.gradle`, `android/.kotlin` and `build/` directories; they were removed at the end of this task. `native/target/**` is git-ignored build output.
+* Nothing was committed, pushed or changed remotely.
+
+## 15. Final verdict
+
+**PARTIALLY COMPLETE** (state before the §0 completion pass; the app APK blocker R-4 has since been closed, the rest stands). The Rust core is implemented, hardened, benchmarked, audited (audit and deny only), packaged, 16 KB aligned, wired into Kotlin, and passes 232/232 Rust tests, 12/12 Kotlin unit tests and 28/28 instrumented tests on x86_64 emulators at both page sizes. It is not COMPLETE because Swift parity (R-1) and coverage-guided fuzzing (R-2) are BLOCKED, runtime evidence is x86_64 only (R-3), and CI has never run.
+
+**Before Step 14 (updated):** (1) run `ParityDumpTests` on a Mac (`swift-parity.yml`) and `cargo fuzz` on Linux (`rust-fuzz.yml`); (2) run the instrumented suite once on an arm64 image or device; (3) run `android-ci.yml` once; (4) separately, initialise MapLibre and call the bridge from the app (Step 12/14 code). The R-4 fix and the app-APK inspection are done (§0).

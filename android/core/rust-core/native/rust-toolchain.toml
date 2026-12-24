@@ -1,0 +1,14 @@
+# Pinned so that every build (a laptop, CI, an Android release) uses the
+# same compiler and therefore the same floating-point code generation.
+# Bump deliberately, then re-run the tests and the parity checks and review
+# docs/NUMERICAL_DIFFERENCES.md.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = [
+    "aarch64-linux-android",
+    "armv7-linux-androideabi",
+    "x86_64-linux-android",
+    "i686-linux-android",
+]

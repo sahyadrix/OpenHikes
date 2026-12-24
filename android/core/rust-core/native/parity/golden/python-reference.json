@@ -1,0 +1,237 @@
+{
+ "fixtures": {
+  "real/HammerstielWatzmannhaus.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 7394.965016191092,
+     "name": "AV Weg 444",
+     "points": 152,
+     "segments": 1
+    }
+   ]
+  },
+  "real/KoenigsseeGotzenalm.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 13463.388571866823,
+     "name": "AV Weg 493 (K\u00f6nigssee - Gotzenalm - Landtal)",
+     "points": 192,
+     "segments": 1
+    }
+   ]
+  },
+  "real/KoenigsseeMalerwinkel.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 3093.3331795470326,
+     "name": "Malerwinkel Loop",
+     "points": 112,
+     "segments": 1
+    }
+   ]
+  },
+  "real/KoenigsseeRinnkendlsteig.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 10704.621815272,
+     "duration": 17054.0,
+     "high": 1426.3,
+     "low": 584.4,
+     "name": "K\u00f6nigssee \u2013 K\u00fchroint \u2013 Rinnkendlsteig \u2013 St. Bartholom\u00e4",
+     "points": 507,
+     "segments": 1,
+     "start": 1788675120.0
+    }
+   ]
+  },
+  "real/ThumseeCrowdedPlaces.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 407.7483068128719,
+     "name": "Thumsee Crowded Places",
+     "points": 4,
+     "segments": 1
+    }
+   ]
+  },
+  "real/ThumseeLoopFast.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 9347.755646137899,
+     "duration": 329.0,
+     "high": 866.8,
+     "low": 531.9,
+     "name": "Thumsee Loop (fast, simulated)",
+     "points": 330,
+     "segments": 1,
+     "start": 1767225600.0
+    }
+   ]
+  },
+  "real/ThumseeLoopNoHeights.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 7221.786760950053,
+     "name": "Thumsee Loop (no heights)",
+     "points": 15,
+     "segments": 1
+    }
+   ]
+  },
+  "real/ThumseeLoopPlaces.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 9347.755646137899,
+     "duration": 329.0,
+     "high": 866.8,
+     "low": 531.9,
+     "name": "Thumsee Loop (places)",
+     "points": 330,
+     "segments": 1,
+     "start": 1767225600.0
+    }
+   ]
+  },
+  "real/ThumseeShopStop.gpx": {
+   "tracks": [
+    {
+     "high": 570.0,
+     "low": 530.0,
+     "name": "Thumsee Shop Stop (simulated)",
+     "points": 18,
+     "segments": 2,
+     "start": 1782889200.0
+    }
+   ]
+  },
+  "real/ThumseeTwoDays.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 444.7803209338851,
+     "duration": 3000.0,
+     "high": 550.0,
+     "low": 530.0,
+     "name": "Thumsee Day 1",
+     "points": 6,
+     "segments": 1,
+     "start": 1782889200.0
+    },
+    {
+     "distance_meters": 444.7803209338851,
+     "duration": 3000.0,
+     "high": 550.0,
+     "low": 530.0,
+     "name": "Thumsee Day 2",
+     "points": 6,
+     "segments": 1,
+     "start": 1782975600.0
+    }
+   ]
+  },
+  "real/ThumseeWalkThenDrive.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 6993.257108096178,
+     "duration": 1150.0,
+     "high": 580.0,
+     "low": 480.0,
+     "name": "Thumsee Walk Then Drive (simulated)",
+     "points": 31,
+     "segments": 1,
+     "start": 1782889200.0
+    }
+   ]
+  },
+  "real/ThumseeWalkWithStop.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 1103.1268829874616,
+     "name": "Thumsee Walk With a Stop (simulated)",
+     "points": 186,
+     "segments": 1
+    }
+   ]
+  },
+  "synthetic/antimeridian.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 29239.75818075346,
+     "duration": 570.0,
+     "high": 29.0,
+     "low": 10.0,
+     "name": null,
+     "points": 20,
+     "segments": 1,
+     "start": 1747461600.0
+    }
+   ]
+  },
+  "synthetic/foreign_extensions.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 1060.4640677629523,
+     "duration": 290.0,
+     "high": 729.0,
+     "low": 700.0,
+     "name": "Garmin",
+     "points": 30,
+     "segments": 1,
+     "start": 1747461600.0
+    }
+   ]
+  },
+  "synthetic/loop.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 7030.101093499619,
+     "duration": 1770.0,
+     "high": 1049.9822805561726,
+     "low": 950.0177194438273,
+     "name": null,
+     "points": 60,
+     "segments": 1,
+     "start": 1747461600.0
+    }
+   ]
+  },
+  "synthetic/multi_segment_pause.gpx": {
+   "tracks": [
+    {
+     "high": 680.0,
+     "low": 600.0,
+     "name": "Two segments",
+     "points": 80,
+     "segments": 2,
+     "start": 1747461600.0
+    }
+   ]
+  },
+  "synthetic/prefixed_namespace.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 1000.7557221018343,
+     "high": 909.0,
+     "low": 900.0,
+     "name": null,
+     "points": 10,
+     "segments": 1
+    }
+   ]
+  },
+  "synthetic/waypoints_symbols_photo.gpx": {
+   "tracks": [
+    {
+     "distance_meters": 1384.6532270367495,
+     "duration": 885.0,
+     "high": 659.0,
+     "low": 600.0,
+     "name": "With places",
+     "points": 60,
+     "segments": 1,
+     "start": 1747461600.0
+    }
+   ]
+  }
+ },
+ "producer": "python-reference"
+}

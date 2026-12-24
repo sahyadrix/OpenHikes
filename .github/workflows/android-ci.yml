@@ -1,0 +1,133 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ main, feature/** ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Android Build & Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      # :core:rust-core runs cargo + the NDK (buildRust<Variant> tasks).
+      - name: Install pinned Rust toolchain
+        working-directory: android/core/rust-core/native
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Install NDK
+        run: echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.1.10909125"
+
+      - name: Make Gradle wrapper executable
+        working-directory: android
+        run: chmod +x gradlew
+
+      - name: Run Core Model & Rust Tests
+        working-directory: android
+        run: ./gradlew :core:model:test :core:rust-core:test --stacktrace
+
+      - name: Assemble Debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Check the APK contains the Rust library for every ABI
+        working-directory: android
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            unzip -l "$apk" | grep -q "lib/$abi/libopenhikes_ffi.so" || { echo "missing $abi"; exit 1; }
+            unzip -l "$apk" | grep -q "lib/$abi/libjnidispatch.so" || { echo "missing JNA for $abi"; exit 1; }
+          done
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: openhikes-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload test and lint reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-reports
+          path: |
+            android/**/build/reports
+            android/**/build/test-results
+          if-no-files-found: ignore
+
+  rust-core:
+    name: Rust core (test, lint, fuzz replay, Android build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android/core/rust-core/native
+    env:
+      CARGO_TERM_COLOR: always
+      ANDROID_NDK_VERSION: 26.1.10909125
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      # rust-toolchain.toml pins the compiler and the four Android targets.
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            android/core/rust-core/native/target
+          key: rust-${{ hashFiles('android/core/rust-core/native/Cargo.lock', 'android/core/rust-core/native/rust-toolchain.toml') }}
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Unit, integration, property and FFI tests
+        run: cargo test --locked --workspace
+
+      - name: Fuzz corpus replay (stable)
+        working-directory: android/core/rust-core/native/fuzz
+        run: cargo test --locked --no-default-features --release
+
+      - name: Install NDK
+        run: |
+          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;${ANDROID_NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Build libopenhikes_ffi.so (4 ABIs) and Kotlin bindings
+        run: bash ./scripts/build-android.sh
+
+      - name: Upload native libraries and bindings
+        uses: actions/upload-artifact@v4
+        with:
+          name: openhikes-ffi
+          path: android/core/rust-core/native/target/android
