@@ -125,12 +125,11 @@ Gradle's connected-test task uninstalls the app afterwards, so the APK must be r
 - Linux CI: `.github/workflows/android-ci.yml` (ubuntu-latest) installs the pinned Rust toolchain and NDK 26.1.10909125, then runs
   `./gradlew assembleDebug` with **no excluded tasks**, which runs the Rust task through `build-android.sh`. It also checks the APK contains
   `libopenhikes_ffi.so` and `libjnidispatch.so` for all four ABIs. I added `:app:assembleDebugAndroidTest`. That workflow has not been run
-  from here. Its first green run is the real proof of a clean build.
+  from here. Its green run on commit f60a8835 (section 9) is the proof of a clean build.
 
 ## 7. Remaining issues (see section 8 for the lifecycle correction)
 
-1. **Clean build unverified**: the full Gradle build including `:core:rust-core:buildRustDebug` has not been run (needs Linux CI or Windows with VS Build Tools).
-   Native library freshness is supported by evidence but not proven.
+1. ~~Clean build unverified~~ **Verified on Linux CI** (section 9, run 51585597230). A clean build on Windows is still not possible without VS Build Tools.
 2. ~~`onSaveInstanceState` is not forwarded~~ **Fixed**, see section 8. The earlier assumption that rotation keeps the same `MapView` was wrong
    for this layout: `MainActivity` switches between two `MapScreen` call sites on a window-size class change.
 3. Instrumented tests do not run on CI (no emulator job); they are only compiled.
@@ -177,3 +176,27 @@ All of these ran with `-x :core:rust-core:buildRustDebug`. **This is not a clean
 - Process-death restoration relies on `SavedStateHandle`. It is not exercised by a test (no process-kill test was written).
 - The tests read the camera from `MapLibreMap`. They do not inspect rendered pixels, and no screenshot was taken for this change.
 - The tests need network access to load the remote demo style (they wait for the style to load).
+## 9. Linux CI verification (commit f60a8835)
+
+Commit `f60a8835` ("Fix MapLibre startup and preserve map camera state (Step 14A)") was pushed to `origin/feature/android-port`.
+GitHub Actions run [51585597230](https://github.com/sahyadrix/OpenHikes/actions/runs/51585597230), workflow "Android CI", conclusion **success** (both jobs, every step green apart from the skipped failure-only report upload).
+
+Checked from the actual logs:
+
+| Check | Evidence |
+|---|---|
+| Linux runner | ubuntu-latest, both jobs ran |
+| Rust native compilation | The "Rust core" job passed (format, clippy, tests, fuzz replay, 4-ABI build). In the Android job, `:core:rust-core:buildRustDebug` ran for real (cargo/uniffi-bindgen output, `libopenhikes_ffi.so` built for x86_64, armeabi-v7a, x86 and arm64-v8a). |
+| Kotlin compilation | `assembleDebug` and `:app:assembleDebugAndroidTest` BUILD SUCCESSFUL |
+| Debug APK | `./gradlew assembleDebug` BUILD SUCCESSFUL (the Rust task was UP-TO-DATE after the first step, not excluded) |
+| Instrumented test APK | `./gradlew :app:assembleDebugAndroidTest` BUILD SUCCESSFUL |
+| Unit tests | `./gradlew :core:model:test :core:rust-core:test` BUILD SUCCESSFUL (`testDebugUnitTest` ran). This workflow runs those two modules only. |
+| Native packaging | Step "Check the APK contains the Rust library for every ABI" passed (`libopenhikes_ffi.so` and `libjnidispatch.so` for each ABI). The log also shows `libmaplibre.so` packaged. |
+| Excluded tasks | None. No `-x` or `--exclude-task` appears in any Gradle command in the workflow. |
+
+Not done on CI: the instrumented tests (MapLibre 9/9, Rust 28/28) are **only compiled** there. They were run on the local emulator only. There is no emulator job in the workflow.
+
+### Status summary
+- Verified on the emulator (local): launch, MapLibre init, rendering, pan/pinch, portrait/landscape, camera restore across Activity recreation, layout-branch rebuild and background/foreground (9/9 and 28/28).
+- Verified on Linux CI: full build without exclusions, including the Rust compile, the APK, the test APK and native packaging.
+- **Not verified:** process-death restoration. It relies on `SavedStateHandle`, and no test kills the process, so it is not marked verified.

@@ -4,11 +4,20 @@ import android.app.Application
 import android.util.Log
 import androidx.room.Room
 import app.openhikes.core.database.OpenHikesDatabase
+import app.openhikes.core.rust.GeoEngine
+import app.openhikes.core.rust.GeoRepository
+import app.openhikes.core.rust.RustGeoEngine
 import org.maplibre.android.MapLibre
 
 class OpenHikesApplication : Application() {
 
     lateinit var database: OpenHikesDatabase
+        private set
+
+    lateinit var geoEngine: GeoEngine
+        private set
+
+    lateinit var geoRepository: GeoRepository
         private set
 
     var isMapLibreInitialized: Boolean = false
@@ -20,11 +29,24 @@ class OpenHikesApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         initializeMapLibre()
+        initializeRustCore()
         database = Room.databaseBuilder(
             applicationContext,
             OpenHikesDatabase::class.java,
             "openhikes.db"
         ).build()
+    }
+
+    private fun initializeRustCore() {
+        try {
+            geoEngine = RustGeoEngine()
+            geoRepository = GeoRepository(geoEngine)
+            Log.i(TAG, "RustGeoEngine initialized successfully (native=${geoEngine.isNativeAvailable})")
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to initialize RustGeoEngine", t)
+            geoEngine = RustGeoEngine()
+            geoRepository = GeoRepository(geoEngine)
+        }
     }
 
     private fun initializeMapLibre() {

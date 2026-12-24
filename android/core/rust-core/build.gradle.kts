@@ -175,6 +175,7 @@ androidComponents {
 dependencies {
     implementation(project(":core:model"))
     implementation(libs.kotlin.stdlib)
+    implementation(libs.kotlinx.coroutines.core)
 
     // UniFFI's Kotlin bindings call the library through JNA. The Android build needs the aar
     // (it carries libjnidispatch.so); host-JVM unit tests need the plain jar.
@@ -183,6 +184,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.truth)
+    testImplementation(libs.kotlinx.coroutines.test)
 
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
