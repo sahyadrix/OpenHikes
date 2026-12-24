@@ -52,6 +52,11 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug --stacktrace
 
+      # Compiles the instrumented tests (MapLibre startup, pinch, lifecycle) without a device.
+      - name: Assemble instrumented test APK
+        working-directory: android
+        run: ./gradlew :app:assembleDebugAndroidTest --stacktrace
+
       - name: Check the APK contains the Rust library for every ABI
         working-directory: android
         run: |
