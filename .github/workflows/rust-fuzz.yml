@@ -3,6 +3,14 @@ name: Rust core fuzzing
 # Bounded coverage-guided fuzzing (libFuzzer) of the Rust core. NOT YET RUN: libFuzzer
 # does not build on the Windows machine the core was developed on. Manual and weekly.
 on:
+  # TEMPORARY smoke-test trigger: a workflow with only workflow_dispatch is not registered
+  # until it is on the default branch. This push runs it once, with 60 s per target, when
+  # this file changes on the feature branch. Remove it before this reaches main.
+  push:
+    branches:
+      - feature/android-port
+    paths:
+      - .github/workflows/rust-fuzz.yml
   workflow_dispatch:
     inputs:
       seconds:
@@ -42,7 +50,7 @@ jobs:
       # -timeout bounds a single input (a hang is a finding).
       - name: Fuzz
         env:
-          SECONDS_PER_TARGET: ${{ github.event.inputs.seconds || '300' }}
+          SECONDS_PER_TARGET: ${{ github.event_name == 'push' && '60' || github.event.inputs.seconds || '300' }}
           TARGET: ${{ matrix.target }}
         run: |
           set -o pipefail
@@ -51,8 +59,23 @@ jobs:
           if [ "$TARGET" = "gpx_parse" ]; then extra="-dict=$PWD/gpx.dict"; fi
           cargo +nightly fuzz run "$TARGET" -- \
             -max_total_time="$SECONDS_PER_TARGET" \
-            -rss_limit_mb=2048 -max_len=65536 -timeout=10 $extra \
+            -rss_limit_mb=2048 -max_len=65536 -timeout=10 -print_final_stats=1 $extra \
             2>&1 | tee "fuzz-$TARGET.log"
+          # Real libFuzzer ran only if it printed its final statistics.
+          grep -q "stat::number_of_executed_units" "fuzz-$TARGET.log"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### $TARGET (${SECONDS_PER_TARGET} s requested)"
+            echo '```'
+            grep -E "^stat::(number_of_executed_units|average_exec_per_sec|peak_rss_mb)|^#[0-9]+.*DONE|ERROR|SUMMARY|Test unit written" "fuzz-$TARGET.log" || echo "no libFuzzer statistics"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          TARGET: ${{ matrix.target }}
+          SECONDS_PER_TARGET: ${{ github.event_name == 'push' && '60' || github.event.inputs.seconds || '300' }}
 
       - name: Upload findings and log
         if: always()
