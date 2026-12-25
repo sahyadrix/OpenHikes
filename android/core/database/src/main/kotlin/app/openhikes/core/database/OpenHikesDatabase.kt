@@ -158,6 +158,32 @@ interface HikeImportDao {
     suspend fun countHikes(): Int
 }
 
+/**
+ * Reads for GPX export. Route points come in pages ordered by `sequence`, so no single query holds
+ * a whole 500,000-point route; the caller reads every page inside one transaction (a consistent
+ * snapshot). Nothing here writes.
+ */
+@Dao
+interface HikeExportDao {
+    @Query(
+        "SELECT * FROM hike_route_points WHERE hike_id = :hikeId AND sequence > :afterSequence " +
+            "ORDER BY sequence ASC LIMIT :limit"
+    )
+    suspend fun importedRoutePage(hikeId: String, afterSequence: Int, limit: Int): List<HikeRoutePointEntity>
+
+    @Query(
+        "SELECT * FROM recording_points WHERE session_id = :sessionId AND sequence > :afterSequence " +
+            "ORDER BY sequence ASC LIMIT :limit"
+    )
+    suspend fun recordedRoutePage(sessionId: String, afterSequence: Int, limit: Int): List<RecordingPointEntity>
+
+    @Query("SELECT * FROM trail_points WHERE hike_id = :hikeId ORDER BY sequence_index ASC, id ASC")
+    suspend fun places(hikeId: String): List<TrailPointEntity>
+
+    @Query("SELECT * FROM hike_photos WHERE hike_id = :hikeId ORDER BY captured_at ASC, id ASC")
+    suspend fun photos(hikeId: String): List<HikePhotoEntity>
+}
+
 @Database(
     entities = [
         HikeEntity::class,
@@ -178,6 +204,7 @@ abstract class OpenHikesDatabase : RoomDatabase() {
     abstract fun hikeLocalStateDao(): HikeLocalStateDao
     abstract fun recordingDao(): RecordingDao
     abstract fun hikeImportDao(): HikeImportDao
+    abstract fun hikeExportDao(): HikeExportDao
 
     companion object {
         /**

@@ -496,6 +496,7 @@ fn assemble(document: ParsedDocument, options: &ParseOptions) -> Result<Contents
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::InputError;
 
     const NOW: f64 = 1_800_000_000.0;
 
@@ -752,6 +753,60 @@ mod tests {
         assert_eq!(back.places[0].name, "Water");
         assert_eq!(back.places[0].symbol, Some(PlaceSymbol::Water));
         assert_eq!(back.start_time, Some(1_718_181_000.0));
+    }
+    fn track_with_places(places: Vec<Place>) -> ExportTrack {
+        ExportTrack {
+            name: "N".into(),
+            description: None,
+            author: None,
+            keywords: None,
+            date: 1_718_181_000.0,
+            route: vec![RoutePoint::at(47.0, 11.0), RoutePoint::at(47.01, 11.0)],
+            photographs: vec![],
+            places,
+        }
+    }
+
+    fn place(name: &str, osm: Option<OsmElement>) -> Place {
+        Place { lat: 47.001, lon: 11.0, name: name.into(), symbol: Some(PlaceSymbol::Summit), note: "n".into(), osm }
+    }
+
+    fn element(element_type: &str, element_id: i64) -> Option<OsmElement> {
+        Some(OsmElement { element_type: element_type.into(), element_id })
+    }
+
+    #[test]
+    fn an_osm_element_is_written_as_its_place_page_link_between_desc_and_sym() {
+        let xml = write(&track_with_places(vec![place("Hut", element("way", 9_876_543_210))]), "Photo").unwrap();
+        assert!(
+            xml.contains("    <desc>n</desc>\n    <link href=\"https://www.openstreetmap.org/way/9876543210\"/>\n    <sym>Summit</sym>\n"),
+            "{xml}"
+        );
+    }
+
+    #[test]
+    fn a_place_without_provenance_gets_no_link() {
+        let xml = write(&track_with_places(vec![place("Hut", None)]), "Photo").unwrap();
+        assert!(!xml.contains("<link"), "{xml}");
+    }
+
+    #[test]
+    fn osm_provenance_survives_export_then_import_and_keeps_waypoint_order() {
+        let places = vec![place("A", element("node", 1)), place("B", None), place("C", element("relation", 77))];
+        let xml = write(&track_with_places(places), "Photo").unwrap();
+        let back = &parse(xml.as_bytes(), &opts()).unwrap().tracks[0];
+        let names: Vec<_> = back.places.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["A", "B", "C"]);
+        let osm: Vec<_> = back.places.iter().map(|p| p.osm.clone()).collect();
+        assert_eq!(osm, [element("node", 1), None, element("relation", 77)]);
+    }
+
+    #[test]
+    fn an_invalid_osm_element_is_refused_not_repaired() {
+        for (element_type, id) in [("node", 0), ("node", -3), ("way\"><x/>", 5), ("Node", 5), ("", 5), ("area", 5)] {
+            let err = write(&track_with_places(vec![place("Hut", element(element_type, id))]), "Photo");
+            assert_eq!(err, Err(InputError::InvalidParameter { field: "osm_element" }), "{element_type} {id}");
+        }
     }
 
     #[test]

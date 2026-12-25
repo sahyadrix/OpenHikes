@@ -5,15 +5,22 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.room.Room
 import app.openhikes.core.database.OpenHikesDatabase
+import app.openhikes.core.database.RoomGpxExportSource
 import app.openhikes.core.database.RoomGpxImportStore
 import app.openhikes.core.database.RoomRecordingStore
+import app.openhikes.core.gpx.GpxExportController
+import app.openhikes.core.gpx.GpxExporter
 import app.openhikes.core.gpx.GpxImportController
 import app.openhikes.core.gpx.GpxImporter
+import app.openhikes.core.gpx.GpxShareCoordinator
+import app.openhikes.core.gpx.GpxShareSettings
+import app.openhikes.core.gpx.GpxShareStaging
 import app.openhikes.core.location.RecordingController
 import app.openhikes.core.location.RecordingRuntime
 import app.openhikes.core.rust.GeoEngine
 import app.openhikes.core.rust.GeoRepository
 import app.openhikes.core.rust.RustGeoEngine
+import app.openhikes.core.rust.RustGpxExporter
 import app.openhikes.core.rust.RustGpxParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +46,18 @@ class OpenHikesApplication : Application() {
     lateinit var gpxImportController: GpxImportController
         private set
 
+    /** Process-wide, so an export survives an Activity recreation and is never started twice. */
+    lateinit var gpxExportController: GpxExportController
+        private set
+
+    /** Share GPX: the same export pipeline into the private `cache/gpx-exports/`, then the Sharesheet. */
+    lateinit var gpxShare: GpxShareCoordinator
+        private set
+
+    /** How long a temporary GPX file is kept; read when a file is staged, so it only affects new shares. */
+    lateinit var gpxShareSettings: GpxShareSettings
+        private set
+
     var isMapLibreInitialized: Boolean = false
         private set
 
@@ -56,6 +75,24 @@ class OpenHikesApplication : Application() {
         ).addMigrations(*OpenHikesDatabase.ALL_MIGRATIONS).build()
         initializeRecording()
         initializeGpxImport()
+        initializeGpxExport()
+    }
+
+    private fun initializeGpxExport() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        gpxExportController = GpxExportController(
+            exporter = GpxExporter(source = RoomGpxExportSource(database), serializer = RustGpxExporter()),
+            scope = scope,
+        )
+        gpxShareSettings = GpxShareSettings(SharedPreferencesGpxRetentionStore(this))
+        gpxShare = GpxShareCoordinator(
+            controller = gpxExportController,
+            staging = GpxShareStaging(GpxShareIntents.stagingRoot(this), retention = { gpxShareSettings.current }),
+            scope = scope,
+        )
+        // Files from an earlier process: each is kept until its own retention, counted from when it
+        // was created, runs out. Best effort, and only while the app runs.
+        gpxShare.purgeExpiredAsync()
     }
 
     private fun initializeGpxImport() {

@@ -8,6 +8,22 @@
             android:name="app.openhikes.TestGpxProvider"
             android:authorities="app.openhikes.test.gpx"
             android:exported="true" />
+        <!-- A document provider to write exports to: created-empty documents, pipes, and provider failures. Test APK only. -->
+        <provider
+            android:name="app.openhikes.TestGpxSinkProvider"
+            android:authorities="app.openhikes.test.gpxout"
+            android:exported="true" />
+        <!-- A stand-in for the app picked in the Sharesheet: another UID that reads a shared GPX only through its URI grant. Test APK only. -->
+        <activity
+            android:name="app.openhikes.TestGpxShareReceiverActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/gpx+xml" />
+            </intent-filter>
+        </activity>
     </application>
 
 </manifest>

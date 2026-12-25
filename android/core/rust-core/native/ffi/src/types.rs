@@ -4,9 +4,10 @@
 use crate::error::to_u32;
 use openhikes_core::RoutePoint;
 use openhikes_core::elevation::ElevationSummary;
+use openhikes_core::error::InputError;
 use openhikes_core::follow::{Position, WatchTrailPoint};
 use openhikes_core::geo::LatLon;
-use openhikes_core::gpx::{self, ExportTrack, Photograph, Place, PlaceSymbol, Track};
+use openhikes_core::gpx::{self, ExportTrack, OsmElement, Photograph, Place, PlaceSymbol, Track};
 use openhikes_core::graph::{Candidate, GraphEdge, GraphNode};
 use openhikes_core::matching::{CurrentTrail, MatchAlternative, MatchLeg, MatchResult, RecordingPoint};
 use openhikes_core::profile::{ElevationSample, NearestMatch};
@@ -317,7 +318,7 @@ pub struct GpxPlace {
     pub symbol: Option<GpxPlaceSymbol>,
     /// Free-text note.
     pub note: String,
-    /// `node`, `way` or `relation` when the waypoint's `<link>` names an OpenStreetMap element (read on import only).
+    /// `node`, `way` or `relation` when the waypoint's `<link>` names an OpenStreetMap element; written back as that link on export.
     pub osm_element_type: Option<String>,
     /// The element's number; `Some` exactly when `osm_element_type` is.
     pub osm_element_id: Option<i64>,
@@ -417,9 +418,35 @@ impl From<gpx::Contents> for GpxContents {
     }
 }
 
-impl From<GpxExport> for ExportTrack {
-    fn from(t: GpxExport) -> Self {
-        Self {
+/// The element a place names, or an error when its two fields disagree (a type without an id or the
+/// reverse): half a provenance is not provenance, and the writer must not invent the other half.
+fn osm_of(element_type: Option<String>, element_id: Option<i64>) -> Result<Option<OsmElement>, InputError> {
+    match (element_type, element_id) {
+        (Some(element_type), Some(element_id)) => Ok(Some(OsmElement { element_type, element_id })),
+        (None, None) => Ok(None),
+        _ => Err(InputError::InvalidParameter { field: "osm_element" }),
+    }
+}
+
+impl TryFrom<GpxExport> for ExportTrack {
+    type Error = InputError;
+
+    fn try_from(t: GpxExport) -> Result<Self, InputError> {
+        let places = t
+            .places
+            .into_iter()
+            .map(|p| {
+                Ok(Place {
+                    lat: p.lat,
+                    lon: p.lon,
+                    name: p.name,
+                    symbol: p.symbol.map(Into::into),
+                    note: p.note,
+                    osm: osm_of(p.osm_element_type, p.osm_element_id)?,
+                })
+            })
+            .collect::<Result<Vec<_>, InputError>>()?;
+        Ok(Self {
             name: t.name,
             description: t.description,
             author: t.author,
@@ -427,12 +454,8 @@ impl From<GpxExport> for ExportTrack {
             date: t.date,
             route: route_of(t.route),
             photographs: t.photographs.into_iter().map(|p| Photograph { lat: p.lat, lon: p.lon, captured_at: p.captured_at }).collect(),
-            places: t
-                .places
-                .into_iter()
-                .map(|p| Place { lat: p.lat, lon: p.lon, name: p.name, symbol: p.symbol.map(Into::into), note: p.note, osm: None })
-                .collect(),
-        }
+            places,
+        })
     }
 }
 

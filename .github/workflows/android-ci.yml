@@ -44,9 +44,35 @@ jobs:
         working-directory: android
         run: chmod +x gradlew
 
-      - name: Run Core Model & Rust Tests
+      # The real-writer tests in :core:rust-core:test load the host build of the same crate through JNA
+      # (native/target/debug). Without it they skip instead of failing, so build it and require it.
+      - name: Build host libopenhikes_ffi for the JVM tests
+        working-directory: android/core/rust-core/native
+        run: |
+          cargo build --locked -p openhikes-ffi
+          test -f target/debug/libopenhikes_ffi.so
+
+      - name: Run Core Model, GPX & Rust Tests
         working-directory: android
-        run: ./gradlew :core:model:test :core:rust-core:test --stacktrace
+        run: ./gradlew :core:model:test :core:gpx:test :core:rust-core:test --stacktrace
+
+      # JUnit reports a skipped test as passed; these two classes must have actually run the real writer.
+      - name: Require the real-writer tests to have run, not skipped
+        working-directory: android
+        run: |
+          for cls in RustGpxExporterTest RustGpxExportThroughDocumentSinkTest; do
+            for f in core/rust-core/build/test-results/test*UnitTest/TEST-app.openhikes.core.rust.$cls.xml; do
+              [ -f "$f" ] || { echo "::error::missing test result $f"; exit 1; }
+              suite=$(grep -m1 '<testsuite ' "$f")
+              tests=$(echo "$suite" | sed -n 's/.* tests="\([0-9]*\)".*/\1/p')
+              skipped=$(echo "$suite" | sed -n 's/.* skipped="\([0-9]*\)".*/\1/p')
+              echo "$f: tests=$tests skipped=$skipped"
+              if [ "${tests:-0}" -eq 0 ] || [ "${skipped:-1}" -ne 0 ]; then
+                echo "::error::$cls was skipped or empty; the host native library did not load"
+                exit 1
+              fi
+            done
+          done
 
       - name: Assemble Debug APK
         working-directory: android

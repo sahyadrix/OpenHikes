@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only place the GPX FileProvider can serve from: cacheDir/gpx-exports/ (one subdirectory per share).
+     Deliberately not the whole cache, and no files-path, external-path or root-path entry. -->
+<paths>
+    <cache-path
+        name="gpx_exports"
+        path="gpx-exports/" />
+</paths>

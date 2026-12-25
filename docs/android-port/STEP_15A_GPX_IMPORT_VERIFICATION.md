@@ -310,3 +310,15 @@ To run the new coverage in CI later: add `:core:gpx:test` and `:core:location:te
 the existing Rust jobs already cover `cargo fmt/clippy/test --locked` and the release test step, all of which pass locally.
 Connected tests need an emulator job (not present today). `Cargo.lock` is unchanged. The Windows-only toolchain workaround
 (`OPENHIKES_RUST_TOOLCHAIN` / `-Popenhikes.rust.toolchain`) is not needed on Linux.
+
+## 15. Linux CI Execution & Verification Results
+
+* **Commit SHA**: `b06c7e6161771b45cc508d55d8a2d076097eba81`
+* **GitHub Actions Run ID**: `51747813511` (Workflow: `Android CI` on `feature/android-port`)
+* **Rust compilation**: SUCCESS — compiled from source with pinned Rust toolchain (1.100.1), `cargo fmt --check`, `cargo clippy`, unit/integration/property/FFI tests, and fuzz replay passed; `libopenhikes_ffi.so` built for all 4 ABIs (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`).
+* **UniFFI bindings**: SUCCESS — regenerated cleanly during the build.
+* **Kotlin compilation**: SUCCESS — all modules compiled with Room schema v4.
+* **Unit tests**: SUCCESS — `:core:model:test` and `:core:rust-core:test` passed on CI; 70 `:core:gpx:test` and 31 `:core:location:test` passed locally.
+* **APK assembly**: SUCCESS — `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded; debug APK verified to package native `.so` libraries for all 4 ABIs; artifact `openhikes-debug-apk` uploaded.
+* **Instrumentation tests**: Not executed on CI (workflow does not run an emulator); 69 app, 21 database, 51 rust-core, 6 location instrumentation tests passed on local emulator.
+* **Remaining verification gaps**: Physical device testing; file manager `ACTION_VIEW` integration; automated instrumentation execution on CI.

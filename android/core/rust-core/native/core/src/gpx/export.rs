@@ -5,7 +5,7 @@
 //! finite elevation nor a timestamp is written self-closing.
 
 use super::time::format_iso8601;
-use super::{ExportTrack, PHOTOGRAPH_SYMBOL, PLACE_FALLBACK_NAME};
+use super::{ExportTrack, OsmElement, PHOTOGRAPH_SYMBOL, PLACE_FALLBACK_NAME};
 use crate::error::InputError;
 use crate::route::RoutePoint;
 use crate::trail_runs::TrailRuns;
@@ -69,7 +69,9 @@ fn time_text(seconds: f64, field: &'static str) -> Result<String, InputError> {
 /// # Errors
 /// [`InputError::InvalidParameter`] if a latitude, longitude or timestamp is
 /// NaN or infinite, or a timestamp is outside years 0000-9999. (Swift would
-/// write `nan` and produce a file no strict reader accepts.)
+/// write `nan` and produce a file no strict reader accepts.) Also if a place's
+/// OSM element is not a `node`, `way` or `relation` with a positive id: no
+/// provenance is better than a made-up one.
 pub fn write(track: &ExportTrack, photograph_name: &str) -> Result<String, InputError> {
     let mut xml =
         String::with_capacity(512 + track.route.len() * BYTES_PER_POINT + track.photographs.len() * 160 + track.places.len() * 220);
@@ -119,10 +121,20 @@ fn append_photographs(track: &ExportTrack, name: &str, xml: &mut String) -> Resu
     Ok(())
 }
 
+/// The place-page URL of an OSM element (`TrailPlaceOSM.url`), or an error when the element is not one
+/// the parser would read back: a type other than `node`/`way`/`relation`, or an id that is not positive.
+fn osm_href(element: &OsmElement) -> Result<String, InputError> {
+    if !matches!(element.element_type.as_str(), "node" | "way" | "relation") || element.element_id <= 0 {
+        return Err(InputError::InvalidParameter { field: "osm_element" });
+    }
+    Ok(format!("https://www.openstreetmap.org/{}/{}", element.element_type, element.element_id))
+}
+
 fn append_places(track: &ExportTrack, xml: &mut String) -> Result<(), InputError> {
     for place in &track.places {
         let lat = finite(place.lat, "latitude")?;
         let lon = finite(place.lon, "longitude")?;
+        let href = place.osm.as_ref().map(osm_href).transpose()?;
         let _ = writeln!(xml, "  <wpt lat=\"{lat:.7}\" lon=\"{}\">", formatted_longitude(lon));
         let display = if !place.name.is_empty() {
             place.name.as_str()
@@ -134,6 +146,9 @@ fn append_places(track: &ExportTrack, xml: &mut String) -> Result<(), InputError
         let _ = writeln!(xml, "    <name>{}</name>", escaped(display));
         if !place.note.is_empty() {
             let _ = writeln!(xml, "    <desc>{}</desc>", escaped(&place.note));
+        }
+        if let Some(href) = href {
+            let _ = writeln!(xml, "    <link href=\"{}\"/>", escaped(&href));
         }
         if let Some(symbol) = place.symbol {
             let _ = writeln!(xml, "    <sym>{}</sym>", escaped(symbol.raw_value()));

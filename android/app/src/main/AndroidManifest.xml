@@ -50,6 +50,19 @@
             </intent-filter>
         </activity>
 
+        <!-- Hands one staged GPX file to the app the user picks in the Sharesheet, and nothing else.
+             Not exported: no app can open it by itself, only through the one-URI read grant that
+             travels with the share intent. The paths file exposes only cache/gpx-exports/. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.gpxfileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/gpx_share_paths" />
+        </provider>
+
         <service
             android:name="app.openhikes.core.location.LocationTrackingService"
             android:foregroundServiceType="location"

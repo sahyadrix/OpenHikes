@@ -23,7 +23,7 @@ pub use types::*;
 
 use openhikes_core::follow::WatchRouteTracker;
 use openhikes_core::geo::{self, LatLon};
-use openhikes_core::gpx::{self as core_gpx, ParseOptions};
+use openhikes_core::gpx::{self as core_gpx, ExportTrack, ParseOptions};
 use openhikes_core::graph::{GraphIndex, Network, TrailGraph};
 use openhikes_core::matching::{self, RecordingPoint};
 use openhikes_core::profile::RouteProfile;
@@ -156,7 +156,8 @@ pub fn parse_gpx(
 /// Writes a track as GPX 1.1.
 #[uniffi::export]
 pub fn write_gpx(track: GpxExport, photograph_name: String) -> Result<String, CoreError> {
-    Ok(core_gpx::write(&track.into(), &photograph_name)?)
+    let track = ExportTrack::try_from(track)?;
+    Ok(core_gpx::write(&track, &photograph_name)?)
 }
 
 // MARK: route profile

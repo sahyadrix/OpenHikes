@@ -21,11 +21,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.Lifecycle
 import app.openhikes.core.database.entity.HikeEntity
 import app.openhikes.core.designsystem.OpenHikesTheme
 import app.openhikes.core.designsystem.ThemeMode
 import app.openhikes.core.designsystem.liquidGlass
+import app.openhikes.core.gpx.GpxExportFileName
+import app.openhikes.core.gpx.GpxExportState
 import app.openhikes.core.gpx.GpxImportState
+import app.openhikes.core.gpx.GpxStorageUsage
 import app.openhikes.core.gpx.isRunning
 import app.openhikes.core.location.LocationAccess
 import app.openhikes.core.location.LocationTrackingService
@@ -35,10 +39,14 @@ import app.openhikes.core.model.GeoCoordinate
 import app.openhikes.core.model.RecordingError
 import app.openhikes.core.model.RecordingStatus
 import app.openhikes.feature.library.LibraryScreen
+import app.openhikes.feature.library.TemporaryGpxCleanupOutcome
+import app.openhikes.feature.library.TemporaryGpxSharingDialog
+import app.openhikes.feature.library.toOutcome
 import app.openhikes.feature.map.MapScreen
 import app.openhikes.feature.recorder.RecorderHud
 import app.openhikes.feature.recorder.userMessage
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -54,6 +62,9 @@ class MainActivity : ComponentActivity() {
         val geoRepository = app.geoRepository
         val recordingController = app.recordingController
         val gpxImportController = app.gpxImportController
+        val gpxExportController = app.gpxExportController
+        val gpxShare = app.gpxShare
+        val gpxShareSettings = app.gpxShareSettings
 
         launchIntentHandled = savedInstanceState?.getBoolean(STATE_LAUNCH_INTENT_HANDLED) == true
         if (!launchIntentHandled) {
@@ -75,8 +86,12 @@ class MainActivity : ComponentActivity() {
             val recording by recordingController.state.collectAsState()
             val referenceDistance by geoRepository.lastCalculatedDistance.collectAsState()
 
-            var hikes by remember { mutableStateOf<List<HikeEntity>>(emptyList()) }
             val db = app.database
+            val hikesFlow = remember(db) { db.hikeDao().getAllHikes() }
+            val hikes by hikesFlow.collectAsState(
+                initial = emptyList(),
+                context = Dispatchers.Main.immediate
+            )
             val importState by gpxImportController.state.collectAsState()
 
             // The Storage Access Framework picker: no storage permission, a content:// URI back.
@@ -92,6 +107,76 @@ class MainActivity : ComponentActivity() {
             val onImportGpx: () -> Unit = {
                 if (gpxImportController.beginSelection()) {
                     gpxPicker.launch(GPX_MIME_TYPES)
+                }
+            }
+
+            // Export: the person picks where the file goes (Storage Access Framework, no permission),
+            // and the chosen hike is kept across the picker and an Activity recreation. The export
+            // itself runs in the process-wide controller, never in this Activity.
+            val exportState by gpxExportController.state.collectAsState()
+            var exportHikeId by rememberSaveable { mutableStateOf<String?>(null) }
+            val exportPicker = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument(GPX_EXPORT_MIME_TYPE)
+            ) { uri ->
+                val hikeId = exportHikeId
+                exportHikeId = null
+                when {
+                    uri == null -> Toast.makeText(context, EXPORT_CANCELLED, Toast.LENGTH_SHORT).show()
+                    hikeId == null -> Toast.makeText(context, EXPORT_LOST_HIKE, Toast.LENGTH_LONG).show()
+                    // The application context's resolver: the export outlives this Activity.
+                    !gpxShare.startDocumentExport(hikeId, ContentResolverGpxSink(app.contentResolver, uri)) ->
+                        Toast.makeText(context, EXPORT_BUSY, Toast.LENGTH_SHORT).show()
+                    else -> Unit
+                }
+            }
+            val onExportGpx: (String) -> Unit = { hikeId ->
+                val hike = hikes.firstOrNull { it.id == hikeId }
+                if (hike != null && exportHikeId == null && !exportState.isRunning) {
+                    exportHikeId = hikeId
+                    exportPicker.launch(GpxExportFileName.of(hike.name, hike.createdAt))
+                }
+            }
+
+            // Share GPX: the same export pipeline into the private cache, then the system Sharesheet.
+            val sharing by gpxShare.sharing.collectAsState()
+            val onShareGpx: (String) -> Unit = { hikeId ->
+                if (hikes.any { it.id == hikeId } && exportHikeId == null && !exportState.isRunning) {
+                    if (!gpxShare.share(hikeId)) Toast.makeText(context, EXPORT_BUSY, Toast.LENGTH_SHORT).show()
+                }
+            }
+            // The staged file is handed over exactly once (take), and only once the Activity is
+            // started, so a recreation or a background finish cannot open the chooser twice or unseen.
+            val pendingShare by gpxShare.pending.collectAsState()
+            LaunchedEffect(pendingShare) {
+                if (pendingShare == null) return@LaunchedEffect
+                lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) }
+                val staged = gpxShare.take() ?: return@LaunchedEffect
+                // Opening the chooser is all this knows: nothing reports what the receiving app does with the file.
+                when (GpxShareIntents.launch(this@MainActivity, staged)) {
+                    GpxShareOutcome.CHOOSER_OPENED -> Unit
+                    GpxShareOutcome.NO_RECIPIENT -> {
+                        gpxShare.discard(staged)
+                        Toast.makeText(context, SHARE_NO_RECIPIENT, Toast.LENGTH_LONG).show()
+                    }
+                    GpxShareOutcome.FAILED -> {
+                        gpxShare.discard(staged)
+                        Toast.makeText(context, SHARE_FAILED, Toast.LENGTH_LONG).show()
+                    }
+                }
+                gpxExportController.acknowledge()
+            }
+
+            // Privacy & Storage: how long shared GPX files are kept, what they use, and clearing them.
+            var showPrivacyStorage by rememberSaveable { mutableStateOf(false) }
+            val shareRetention by gpxShareSettings.retention.collectAsState()
+            var temporaryUsage by remember { mutableStateOf<GpxStorageUsage?>(null) }
+            var cleanupOutcome by remember { mutableStateOf<TemporaryGpxCleanupOutcome?>(null) }
+            val storageScope = rememberCoroutineScope()
+            LaunchedEffect(showPrivacyStorage) {
+                if (showPrivacyStorage) {
+                    cleanupOutcome = null
+                    temporaryUsage = null
+                    temporaryUsage = gpxShare.temporaryUsage()
                 }
             }
 
@@ -160,12 +245,6 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
-                db.hikeDao().getAllHikes().collectLatest {
-                    hikes = it
-                }
-            }
-
-            LaunchedEffect(Unit) {
                 // Execute deterministic geographic calculation via Rust core -> UniFFI -> GeoEngine -> State
                 geoRepository.calculateDistance(REFERENCE_START, REFERENCE_END)
             }
@@ -205,6 +284,22 @@ class MainActivity : ComponentActivity() {
             }
 
             OpenHikesTheme(themeMode = themeMode) {
+                if (showPrivacyStorage) {
+                    TemporaryGpxSharingDialog(
+                        retention = shareRetention,
+                        onRetentionSelected = { gpxShareSettings.select(it) },
+                        usage = temporaryUsage,
+                        cleanupOutcome = cleanupOutcome,
+                        onClear = {
+                            storageScope.launch {
+                                cleanupOutcome = gpxShare.clearTemporaryFiles().toOutcome()
+                                temporaryUsage = gpxShare.temporaryUsage()
+                            }
+                        },
+                        onDismiss = { showPrivacyStorage = false }
+                    )
+                }
+
                 permissionProblem?.let { access ->
                     AlertDialog(
                         onDismissRequest = { permissionProblem = null },
@@ -260,7 +355,15 @@ class MainActivity : ComponentActivity() {
                                     importState = importState,
                                     onImportGpx = onImportGpx,
                                     onCancelImport = { gpxImportController.cancel() },
-                                    onDismissImport = { gpxImportController.acknowledge() }
+                                    onDismissImport = { gpxImportController.acknowledge() },
+                                    exportState = exportState,
+                                    exportEnabled = exportHikeId == null,
+                                    onExportGpx = onExportGpx,
+                                    onCancelExport = { gpxExportController.cancel() },
+                                    onDismissExport = { gpxExportController.acknowledge() },
+                                    sharing = sharing,
+                                    onShareGpx = onShareGpx,
+                                    onOpenPrivacyStorage = { showPrivacyStorage = true }
                                 )
                             }
                         }
@@ -280,6 +383,17 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(importFeedbackKey) {
                             if (importFeedbackKey != null) bottomSheetScaffoldState.bottomSheetState.expand()
                         }
+                        // Same for the export's progress card.
+                        val exportFeedbackKey = when {
+                            exportState.isRunning -> "running"
+                            exportState is GpxExportState.Completed -> if (sharing) null else "completed"
+                            exportState is GpxExportState.Failed -> "failed"
+                            exportState == GpxExportState.Cancelled -> "cancelled"
+                            else -> null
+                        }
+                        LaunchedEffect(exportFeedbackKey) {
+                            if (exportFeedbackKey != null) bottomSheetScaffoldState.bottomSheetState.expand()
+                        }
 
                         BottomSheetScaffold(
                             scaffoldState = bottomSheetScaffoldState,
@@ -291,7 +405,15 @@ class MainActivity : ComponentActivity() {
                                         importState = importState,
                                         onImportGpx = onImportGpx,
                                         onCancelImport = { gpxImportController.cancel() },
-                                        onDismissImport = { gpxImportController.acknowledge() }
+                                        onDismissImport = { gpxImportController.acknowledge() },
+                                        exportState = exportState,
+                                        exportEnabled = exportHikeId == null,
+                                        onExportGpx = onExportGpx,
+                                        onCancelExport = { gpxExportController.cancel() },
+                                        onDismissExport = { gpxExportController.acknowledge() },
+                                        sharing = sharing,
+                                        onShareGpx = onShareGpx,
+                                        onOpenPrivacyStorage = { showPrivacyStorage = true }
                                     )
                                 }
                             },
@@ -348,6 +470,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // A safe moment to drop shared GPX files whose retention has run out; off the main thread.
+        (application as OpenHikesApplication).gpxShare.purgeExpiredAsync()
+    }
+
     override fun onResume() {
         super.onResume()
         // Permissions can be withdrawn while the app is away. Android normally ends the process
@@ -369,6 +497,14 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val STATE_LAUNCH_INTENT_HANDLED = "launch_intent_handled"
         private const val IMPORT_BUSY = "An import is already in progress."
+        private const val EXPORT_BUSY = "An export is already in progress."
+        private const val SHARE_NO_RECIPIENT = "No app on this device can receive a GPX file to share."
+        private const val SHARE_FAILED = "The GPX file couldn’t be shared. Try again."
+        private const val EXPORT_CANCELLED = "Export cancelled. Nothing was saved."
+        private const val EXPORT_LOST_HIKE = "OpenHikes lost track of which hike to export. Choose Export GPX again."
+
+        /** What the file is created as. Providers may still pick their own extension; the content is GPX 1.1. */
+        private const val GPX_EXPORT_MIME_TYPE = "application/gpx+xml"
 
         /** What providers call a GPX file: the picker shows all of these and the content is checked by Rust. */
         private val GPX_MIME_TYPES = arrayOf(

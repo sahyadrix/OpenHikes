@@ -2,8 +2,8 @@
 //! (UniFFI-exported functions are ordinary Rust functions, so this needs no JVM.)
 
 use openhikes_ffi::{
-    CoreError, GpxExport, TrackPoint, core_version, decimate, leg_distances, parse_gpx, path_length, project_mercator, route_statistics,
-    simplify_rdp, write_gpx,
+    CoreError, GpxExport, GpxPlace, GpxPlaceSymbol, TrackPoint, core_version, decimate, leg_distances, parse_gpx, path_length,
+    project_mercator, route_statistics, simplify_rdp, write_gpx,
 };
 
 const NOW: f64 = 1.8e9;
@@ -79,4 +79,54 @@ fn hostile_input_is_a_typed_error() {
         places: vec![],
     };
     assert!(write_gpx(bad, "Photograph".into()).is_err());
+}
+
+fn export_with_places(places: Vec<GpxPlace>) -> GpxExport {
+    let point =
+        |lat| TrackPoint { lat, lon: 11.0, elevation: None, timestamp: None, inferred: false, paused: false, non_pedestrian: false };
+    GpxExport {
+        name: "x".into(),
+        description: None,
+        author: None,
+        keywords: None,
+        date: 1.7e9,
+        route: vec![point(47.0), point(47.01)],
+        photographs: vec![],
+        places,
+    }
+}
+
+fn place(osm_element_type: Option<&str>, osm_element_id: Option<i64>) -> GpxPlace {
+    GpxPlace {
+        lat: 47.001,
+        lon: 11.0,
+        name: "Hut".into(),
+        symbol: Some(GpxPlaceSymbol::Shelter),
+        note: String::new(),
+        osm_element_type: osm_element_type.map(str::to_owned),
+        osm_element_id,
+    }
+}
+
+#[test]
+fn osm_provenance_crosses_the_boundary_in_both_directions() {
+    let xml = write_gpx(export_with_places(vec![place(Some("way"), Some(42))]), "Photograph".into()).unwrap();
+    assert!(xml.contains("<link href=\"https://www.openstreetmap.org/way/42\"/>"), "{xml}");
+    let back = parse_gpx(xml.into_bytes(), NOW, 0, "Photograph".into()).unwrap();
+    let parsed = &back.tracks[0].places[0];
+    assert_eq!((parsed.osm_element_type.as_deref(), parsed.osm_element_id), (Some("way"), Some(42)));
+}
+
+#[test]
+fn a_place_with_no_provenance_stays_without_it() {
+    let xml = write_gpx(export_with_places(vec![place(None, None)]), "Photograph".into()).unwrap();
+    assert!(!xml.contains("<link"), "{xml}");
+}
+
+#[test]
+fn half_or_invalid_provenance_is_a_typed_error() {
+    for (element_type, id) in [(Some("node"), None), (None, Some(5)), (Some("node"), Some(0)), (Some("area"), Some(5))] {
+        let result = write_gpx(export_with_places(vec![place(element_type, id)]), "Photograph".into());
+        assert!(matches!(result, Err(CoreError::InvalidParameter { ref field }) if field == "osm_element"), "{element_type:?} {id:?}");
+    }
 }

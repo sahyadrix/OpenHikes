@@ -129,6 +129,13 @@ android {
         jvmTarget = "17"
     }
 
+    testOptions {
+        // The first test class to touch the UniFFI bindings fixes, for the whole JVM, whether the native
+        // library loaded. One JVM per class keeps RustGpxExporterTest's host library (jna.library.path)
+        // independent of the classes that run without it.
+        unitTests.all { it.setForkEvery(1) }
+    }
+
     // GPX fixtures shared with the Rust tests: the instrumentation tests read them as assets.
     sourceSets.getByName("androidTest").assets.srcDir("native/fixtures")
 }
