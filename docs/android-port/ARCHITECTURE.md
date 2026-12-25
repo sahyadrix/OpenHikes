@@ -177,6 +177,7 @@ Persistence is implemented using AndroidX Room with SQLite:
 | **Adaptive Compose UI** | **COMPLETE** | Local Emulator Visual Inspection | Phone bottom sheet / tablet side-panel |
 | **AutoPause / TrackJournal** | **PARTIAL** | Host Unit Tests (`TrackJournalTest.kt`) | Algorithm implemented; not yet wired to live service |
 | **Hike Details Screen** | **PARTIAL** | Compiles; standalone composable | `HikeDetailScreen.kt` exists; navigation hook pending |
-| **GPX Import / Export** | **PLANNED** | Rust tests only (`gpx/`) | Rust parser complete; Kotlin SAF UI pending (Step 14D) |
+| **GPX Import** | **IMPLEMENTED** (Step 15A, emulator-verified, partial parity) | `STEP_15A_GPX_IMPORT_VERIFICATION.md` | SAF picker, `ACTION_SEND`, `ACTION_VIEW`, `RustGpxParser`, Room schema v4 |
+| **GPX Export** | **PLANNED** | Rust tests only (`gpx/`) | Rust writer complete; no Kotlin UI |
 | **Offline Map Tiles** | **PLANNED** | None | Not yet implemented |
 | **Wear OS Companion** | **PLANNED** | None | Planned for Phase 7 |

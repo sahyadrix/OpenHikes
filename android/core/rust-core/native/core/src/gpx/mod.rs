@@ -4,8 +4,9 @@
 //! [`parse`] takes the whole file as bytes and returns every track at once, so
 //! a 500 000-point file costs one FFI call, not 500 000.
 //!
-//! Not ported, by design: the app's `maximumPlaces` import policy, OSM
-//! `<link>` provenance of places, Commons photograph credits, and file naming.
+//! Not ported, by design: the app's `maximumPlaces` import policy (the caller spends it with
+//! [`Track::place_offsets`]), Commons photograph credits (the Swift importer does not read them
+//! either), and file naming. A waypoint's OSM `<link>` is read into [`Place::osm`].
 
 mod export;
 mod parse;
@@ -152,6 +153,37 @@ pub struct Photograph {
     pub captured_at: f64,
 }
 
+/// The OpenStreetMap element a place was exported from (`TrailPlaceOSM`, without its facts).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OsmElement {
+    /// `node`, `way` or `relation`.
+    pub element_type: String,
+    /// The element's number, always positive.
+    pub element_id: i64,
+}
+
+impl OsmElement {
+    /// The element a place-page link names (`TrailPlaceOSM.init?(url:)`): `https://www.openstreetmap.org/node/123`.
+    /// `None` for any other URL.
+    #[must_use]
+    pub fn from_href(href: &str) -> Option<Self> {
+        let (_, rest) = href.split_once("://")?;
+        let (authority, path) = rest.split_once('/')?;
+        let host = authority.split(':').next()?;
+        if host != "www.openstreetmap.org" && host != "openstreetmap.org" {
+            return None;
+        }
+        let path = path.split(['?', '#']).next()?;
+        let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+        let [element_type, id] = parts[..] else { return None };
+        if !matches!(element_type, "node" | "way" | "relation") {
+            return None;
+        }
+        let element_id: i64 = id.parse().ok()?;
+        (element_id > 0).then(|| Self { element_type: element_type.to_owned(), element_id })
+    }
+}
+
 /// A marked place (`TrailPlace`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
@@ -165,6 +197,8 @@ pub struct Place {
     pub symbol: Option<PlaceSymbol>,
     /// Bounded to 4096 characters; empty when the file gave none.
     pub note: String,
+    /// The OpenStreetMap element the waypoint's `<link>` names, if it names one.
+    pub osm: Option<OsmElement>,
 }
 
 /// One track of a file.
@@ -382,6 +416,7 @@ fn assemble(document: ParsedDocument, options: &ParseOptions) -> Result<Contents
             name: bounded_or_empty(w.name.as_deref(), TITLE_CHARACTERS),
             symbol: w.symbol.as_deref().and_then(PlaceSymbol::named),
             note: bounded_or_empty(w.note.as_deref(), NOTES_CHARACTERS),
+            osm: w.osm.clone(),
         })
     };
     let photograph_of = |w: &ParsedPoint| -> Option<Photograph> {
@@ -537,6 +572,63 @@ mod tests {
         assert_eq!(t.places.len(), 1);
         assert_eq!(t.places[0].symbol, Some(PlaceSymbol::Shelter));
         assert_eq!(t.places[0].note, "warm");
+        assert_eq!(t.places[0].osm, None);
+    }
+
+    #[test]
+    fn osm_links_are_read_the_way_the_swift_place_reads_them() {
+        let osm = |t: &str, id: i64| Some(OsmElement { element_type: t.into(), element_id: id });
+        assert_eq!(OsmElement::from_href("https://www.openstreetmap.org/node/123"), osm("node", 123));
+        assert_eq!(OsmElement::from_href("http://openstreetmap.org/way/9876543210/"), osm("way", 9_876_543_210));
+        assert_eq!(OsmElement::from_href("https://www.openstreetmap.org/relation/7?x=1#top"), osm("relation", 7));
+        for refused in [
+            "https://example.org/node/1",
+            "https://www.openstreetmap.org/node",
+            "https://www.openstreetmap.org/node/1/history",
+            "https://www.openstreetmap.org/changeset/1",
+            "https://www.openstreetmap.org/node/0",
+            "https://www.openstreetmap.org/node/-5",
+            "https://www.openstreetmap.org/node/abc",
+            "https://www.openstreetmap.org",
+            "www.openstreetmap.org/node/1",
+        ] {
+            assert_eq!(OsmElement::from_href(refused), None, "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_waypoints_own_osm_link_becomes_its_place_provenance() {
+        let bytes = gpx("<trk><trkseg><trkpt lat=\"47\" lon=\"11\"/><trkpt lat=\"47.01\" lon=\"11\"/></trkseg></trk>\
+             <wpt lat=\"47.001\" lon=\"11\"><name>Hut</name><link href=\"https://www.openstreetmap.org/way/42\"><text>OSM</text></link></wpt>\
+             <wpt lat=\"47.002\" lon=\"11\"><name>Other link</name><link href=\"https://example.org/\"/></wpt>\
+             <wpt lat=\"47.003\" lon=\"11\"><name>No link</name></wpt>");
+        let t = &parse(&bytes, &opts()).unwrap().tracks[0];
+        let osm: Vec<_> = t.places.iter().map(|p| p.osm.clone()).collect();
+        assert_eq!(osm, [Some(OsmElement { element_type: "way".into(), element_id: 42 }), None, None]);
+    }
+
+    #[test]
+    fn an_osm_link_outside_a_waypoint_is_not_provenance() {
+        let bytes = gpx("<metadata><link href=\"https://www.openstreetmap.org/node/1\"/></metadata>\
+             <trk><link href=\"https://www.openstreetmap.org/node/2\"/><trkseg>\
+             <trkpt lat=\"47\" lon=\"11\"><link href=\"https://www.openstreetmap.org/node/3\"/></trkpt>\
+             <trkpt lat=\"47.01\" lon=\"11\"/></trkseg></trk>\
+             <wpt lat=\"47.001\" lon=\"11\"><name>Plain</name></wpt>");
+        let t = &parse(&bytes, &opts()).unwrap().tracks[0];
+        assert_eq!(t.places.len(), 1);
+        assert_eq!(t.places[0].osm, None);
+    }
+
+    #[test]
+    fn place_offsets_are_the_file_order_of_the_places() {
+        let bytes = gpx("<trk><name>A</name><trkseg><trkpt lat=\"47\" lon=\"11\"/><trkpt lat=\"47.01\" lon=\"11\"/></trkseg></trk>\
+             <trk><name>B</name><trkseg><trkpt lat=\"48\" lon=\"11\"/><trkpt lat=\"48.01\" lon=\"11\"/></trkseg></trk>\
+             <wpt lat=\"48.005\" lon=\"11\"><name>on B first</name></wpt>\
+             <wpt lat=\"47.005\" lon=\"11\"><name>on A</name></wpt>\
+             <wpt lat=\"48.006\" lon=\"11\"><name>on B second</name></wpt>");
+        let c = parse(&bytes, &opts()).unwrap();
+        assert_eq!(c.tracks[0].place_offsets, [1]);
+        assert_eq!(c.tracks[1].place_offsets, [0, 2]);
     }
 
     #[test]
@@ -640,7 +732,14 @@ mod tests {
             date: 1_718_181_000.0,
             route: route.clone(),
             photographs: vec![Photograph { lat: 47.0005, lon: 11.0, captured_at: 1_718_181_005.0 }],
-            places: vec![Place { lat: 47.0015, lon: 11.0, name: String::new(), symbol: Some(PlaceSymbol::Water), note: "cold".into() }],
+            places: vec![Place {
+                lat: 47.0015,
+                lon: 11.0,
+                name: String::new(),
+                symbol: Some(PlaceSymbol::Water),
+                note: "cold".into(),
+                osm: None,
+            }],
         };
         let xml = write(&track, "Photo").unwrap();
         let back = &parse(xml.as_bytes(), &opts()).unwrap().tracks[0];

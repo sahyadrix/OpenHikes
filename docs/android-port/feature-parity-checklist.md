@@ -71,7 +71,8 @@
 | Completed Hikes List (`LibraryScreen`) | Yes (`LibraryScreen.kt`) | Yes (`MainActivity`) | App Instrumented Tests | **COMPLETE** |
 | Live Recording HUD Overlay (`RecorderHud`) | Yes (`RecorderHud.kt`) | Yes (`MainActivity`) | App Instrumented Tests | **COMPLETE** |
 | Hike Detail Screen with Canvas Elevation Chart | Yes (`HikeDetailScreen.kt`) | No (`onSelectHike = {}`) | Standalone Composable | **PARTIAL** |
-| Hardened GPX Parser & Writer | Yes (`openhikes-core/gpx/`) | No (SAF UI pending) | 25 Fuzz Replay Tests | **CORE ONLY** |
+| GPX Import (SAF picker, `ACTION_SEND`, `ACTION_VIEW`, Rust parse, Room v4, 200-place cap, OSM provenance) | Yes (`core/gpx`, `RustGpxParser`, `RoomGpxImportStore`) | Yes (`LibraryScreen`, `MainActivity`) | Emulator only: 70 JVM tests, 46 app import instrumentation tests (16 pipeline, 30 UI incl. 12 `ACTION_VIEW`), real system picker checked manually; see `STEP_15A_GPX_IMPORT_VERIFICATION.md` | **PARTIAL** (works end to end on the emulator; no track-choice UI, no OSM facts or Wikidata, imported hikes not yet openable in Hike Detail, no physical device) |
+| GPX Export (writer) | Yes (`openhikes-core/gpx/`) | No | 25 Fuzz Replay Tests | **CORE ONLY** |
 | Offline Multi-Role Country Archive Downloader | No | No | None | **NOT STARTED** |
 | Finger-Stroke Trail Maker with Overpass Leg Router | No (Routing in Rust) | No | None | **CORE ONLY** |
 

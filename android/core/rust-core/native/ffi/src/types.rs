@@ -317,6 +317,10 @@ pub struct GpxPlace {
     pub symbol: Option<GpxPlaceSymbol>,
     /// Free-text note.
     pub note: String,
+    /// `node`, `way` or `relation` when the waypoint's `<link>` names an OpenStreetMap element (read on import only).
+    pub osm_element_type: Option<String>,
+    /// The element's number; `Some` exactly when `osm_element_type` is.
+    pub osm_element_id: Option<i64>,
 }
 
 /// A track read from a GPX file.
@@ -382,7 +386,11 @@ impl From<Photograph> for GpxPhotograph {
 
 impl From<Place> for GpxPlace {
     fn from(p: Place) -> Self {
-        Self { lat: p.lat, lon: p.lon, name: p.name, symbol: p.symbol.map(Into::into), note: p.note }
+        let (osm_element_type, osm_element_id) = match p.osm {
+            Some(osm) => (Some(osm.element_type), Some(osm.element_id)),
+            None => (None, None),
+        };
+        Self { lat: p.lat, lon: p.lon, name: p.name, symbol: p.symbol.map(Into::into), note: p.note, osm_element_type, osm_element_id }
     }
 }
 
@@ -422,7 +430,7 @@ impl From<GpxExport> for ExportTrack {
             places: t
                 .places
                 .into_iter()
-                .map(|p| Place { lat: p.lat, lon: p.lon, name: p.name, symbol: p.symbol.map(Into::into), note: p.note })
+                .map(|p| Place { lat: p.lat, lon: p.lon, name: p.name, symbol: p.symbol.map(Into::into), note: p.note, osm: None })
                 .collect(),
         }
     }

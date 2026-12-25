@@ -23,7 +23,8 @@ This matrix reconciles all major OpenHikes feature domains against the actual co
 | **Geodesy & Math Engine** | `RouteGeometry.swift`, `Mercator.swift` | `Geodesy.kt`, `RustGeoEngine.kt` | `geo.rs`, `mercator.rs` | **COMPLETE** | Yes (via Rust GeoEngine) | 232 Rust Tests, 8 JVM Tests |
 | **Auto-Pause Standstill Engine**| `OpenHikes/Recording/AutoPauseWatch.swift` | `TrackJournal.kt` (in `:core:model`) | `stats.rs`, `trail_runs.rs` | **PARTIAL** | No (Code not wired to service) | `TrackJournalTest.kt` |
 | **Hike Detail & Elevation Chart**| `OpenHikes/Hikes/Detail/HikeDetailView.swift`| `HikeDetailScreen.kt` | `profile.rs`, `elevation.rs` | **PARTIAL** | No (Navigation hook no-op) | Composable compiles standalone |
-| **GPX Import & Export** | `OpenHikes/Hikes/GPX/` | None (SAF UI pending) | `gpx/` (`parser.rs`, `writer.rs`) | **CORE ONLY** | No | 25 Fuzz Replay Tests, Hostile Fixtures |
+| **GPX Import** | `OpenHikes/Hikes/GPX/` | `core/gpx`, `RustGpxParser`, `RoomGpxImportStore`, `LibraryScreen` | `gpx/` (`parser.rs`, additive OSM link field) | **PARTIAL** (emulator-verified; no track-choice UI, OSM facts/Wikidata not imported, no physical device) | Yes (Import GPX, `ACTION_SEND`, `ACTION_VIEW`) | Step 15A: 70 JVM, 46 app import instrumentation tests, 21 Room tests |
+| **GPX Export** | `OpenHikes/Hikes/GPX/` | None | `gpx/` (`writer.rs`) | **CORE ONLY** | No | 25 Fuzz Replay Tests, Hostile Fixtures |
 | **Trail Following & HUD** | `OpenHikes/Hikes/Walks/` | `RouteProfile.kt` (stub) | `follow.rs`, `profile.rs` | **CORE ONLY** | No | Rust `follow.rs` tests |
 | **Overpass Route Solver & Graph**| `OpenHikes/Recording/Overpass*.swift` | None | `graph.rs`, `routing.rs`, `matching.rs` | **CORE ONLY** | No | Rust routing and graph tests |
 | **Finger Trail Maker** | `OpenHikes/Hikes/Maker/Tracing/` | None | `simplify.rs` (RDP) | **CORE ONLY** | No | Rust RDP tests |

@@ -6,6 +6,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.openhikes.core.database.entity.HikeEntity
 import app.openhikes.core.database.entity.HikeLocalStateEntity
 import app.openhikes.core.database.entity.HikePhotoEntity
+import app.openhikes.core.database.entity.HikeRoutePointEntity
 import app.openhikes.core.database.entity.RecordingPointEntity
 import app.openhikes.core.database.entity.RecordingSessionEntity
 import app.openhikes.core.database.entity.TrailPointEntity
@@ -125,6 +126,38 @@ interface RecordingDao {
     suspend fun deleteSession(id: String)
 }
 
+/**
+ * Writes and reads what a GPX import stores. Every insert is `ABORT`: an imported hike has a fresh
+ * id, so a conflict is a bug that must fail the whole transaction, never a silent REPLACE (which would
+ * cascade-delete the children of a hike that already exists).
+ */
+@Dao
+interface HikeImportDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertHikes(hikes: List<HikeEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertRoutePoints(points: List<HikeRoutePointEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPlaces(places: List<TrailPointEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPhotos(photos: List<HikePhotoEntity>)
+
+    @Query("SELECT * FROM hike_route_points WHERE hike_id = :hikeId ORDER BY sequence ASC")
+    suspend fun getRoutePoints(hikeId: String): List<HikeRoutePointEntity>
+
+    @Query("SELECT * FROM trail_points WHERE hike_id = :hikeId ORDER BY sequence_index ASC")
+    suspend fun getPlaces(hikeId: String): List<TrailPointEntity>
+
+    @Query("SELECT * FROM hike_photos WHERE hike_id = :hikeId ORDER BY captured_at ASC")
+    suspend fun getPhotos(hikeId: String): List<HikePhotoEntity>
+
+    @Query("SELECT COUNT(*) FROM hikes")
+    suspend fun countHikes(): Int
+}
+
 @Database(
     entities = [
         HikeEntity::class,
@@ -132,9 +165,10 @@ interface RecordingDao {
         TrailPointEntity::class,
         HikePhotoEntity::class,
         RecordingSessionEntity::class,
-        RecordingPointEntity::class
+        RecordingPointEntity::class,
+        HikeRoutePointEntity::class
     ],
-    version = 2,
+    version = 4,
     exportSchema = false
 )
 abstract class OpenHikesDatabase : RoomDatabase() {
@@ -143,8 +177,51 @@ abstract class OpenHikesDatabase : RoomDatabase() {
     abstract fun hikePhotoDao(): HikePhotoDao
     abstract fun hikeLocalStateDao(): HikeLocalStateDao
     abstract fun recordingDao(): RecordingDao
+    abstract fun hikeImportDao(): HikeImportDao
 
     companion object {
+        /**
+         * Adds what GPX import stores, without touching a row that exists: nullable columns on `hikes`
+         * and `trail_points`, a flagged column on `hike_photos` (default 0 = a real photo), and the
+         * `hike_route_points` table.
+         */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `hikes` ADD COLUMN `description` TEXT")
+                db.execSQL("ALTER TABLE `hikes` ADD COLUMN `author` TEXT")
+                db.execSQL("ALTER TABLE `hikes` ADD COLUMN `keywords` TEXT")
+                db.execSQL("ALTER TABLE `hikes` ADD COLUMN `distance_meters` REAL")
+                db.execSQL("ALTER TABLE `trail_points` ADD COLUMN `note` TEXT")
+                db.execSQL("ALTER TABLE `hike_photos` ADD COLUMN `is_place_only` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `hike_route_points` " +
+                        "(`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `hike_id` TEXT NOT NULL, " +
+                        "`sequence` INTEGER NOT NULL, `latitude` REAL NOT NULL, `longitude` REAL NOT NULL, " +
+                        "`elevation` REAL, `timestamp_seconds` REAL, `is_pause_boundary` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`hike_id`) REFERENCES `hikes`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE )"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_hike_route_points_hike_id_sequence` " +
+                        "ON `hike_route_points` (`hike_id`, `sequence`)"
+                )
+            }
+        }
+
+        /**
+         * Adds the OpenStreetMap element a GPX place was imported from (Swift `TrailPlaceOSM`): two
+         * nullable columns, so no existing row changes.
+         */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `trail_points` ADD COLUMN `osm_element_type` TEXT")
+                db.execSQL("ALTER TABLE `trail_points` ADD COLUMN `osm_element_id` INTEGER")
+            }
+        }
+
+        /** Every migration, in order. Use this wherever a database is built. */
+        val ALL_MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+
         /** Adds the GPS recording tables; existing hikes are untouched. */
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {

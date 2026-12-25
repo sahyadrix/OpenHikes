@@ -5,12 +5,19 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.room.Room
 import app.openhikes.core.database.OpenHikesDatabase
+import app.openhikes.core.database.RoomGpxImportStore
 import app.openhikes.core.database.RoomRecordingStore
+import app.openhikes.core.gpx.GpxImportController
+import app.openhikes.core.gpx.GpxImporter
 import app.openhikes.core.location.RecordingController
 import app.openhikes.core.location.RecordingRuntime
 import app.openhikes.core.rust.GeoEngine
 import app.openhikes.core.rust.GeoRepository
 import app.openhikes.core.rust.RustGeoEngine
+import app.openhikes.core.rust.RustGpxParser
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
 
@@ -28,6 +35,10 @@ class OpenHikesApplication : Application() {
     lateinit var recordingController: RecordingController
         private set
 
+    /** Process-wide, so an import survives an Activity recreation and is never started twice. */
+    lateinit var gpxImportController: GpxImportController
+        private set
+
     var isMapLibreInitialized: Boolean = false
         private set
 
@@ -42,8 +53,16 @@ class OpenHikesApplication : Application() {
             applicationContext,
             OpenHikesDatabase::class.java,
             "openhikes.db"
-        ).addMigrations(OpenHikesDatabase.MIGRATION_1_2).build()
+        ).addMigrations(*OpenHikesDatabase.ALL_MIGRATIONS).build()
         initializeRecording()
+        initializeGpxImport()
+    }
+
+    private fun initializeGpxImport() {
+        gpxImportController = GpxImportController(
+            importer = GpxImporter(parser = RustGpxParser(), store = RoomGpxImportStore(database)),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        )
     }
 
     private fun initializeRecording() {

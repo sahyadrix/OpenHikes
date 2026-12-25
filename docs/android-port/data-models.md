@@ -7,7 +7,7 @@
 | **Status** | Data model reference (Step 12 design with as-built Step 14C schema additions) |
 | **Last Reconciled** | 2026-12-24 |
 
-> **Planning & Data Model Reference**: This document maps SwiftData models to Room SQLite entities. Sections 1–4 record the Step 12 planning design; Section 6 documents the actual as-built Room database schema (v2) implemented in Step 14C.
+> **Planning & Data Model Reference**: This document maps SwiftData models to Room SQLite entities. Sections 1–4 record the Step 12 planning design; Section 6 documents the actual as-built Room database schema implemented in Step 14C (v2) and extended in Step 15A (v3, and v4 in the remediation).
 
 ---
 
@@ -205,8 +205,8 @@ data class RouteCoordinate(
 
 The live Room database (`OpenHikesDatabase`) is defined in `android/core/database/src/main/kotlin/app/openhikes/core/database/OpenHikesDatabase.kt`:
 
-- **Database Version**: `2` (`exportSchema = false`)
-- **Entities Registered (6)**:
+- **Database Version**: `3` (`exportSchema = false`). Step 15A added `MIGRATION_2_3`: nullable `hikes.description`, `author`, `keywords`, `distance_meters`; nullable `trail_points.note`; `hike_photos.is_place_only`; and the `hike_route_points` table (7 entities in total, listed below as items 1 to 6 plus `HikeRoutePointEntity`). See `STEP_15A_GPX_IMPORT_VERIFICATION.md` section 8.
+- **Entities Registered (6 in v2)**:
   1. `HikeEntity` (`hikes` table)
   2. `HikeLocalStateEntity` (`hike_local_state` table)
   3. `TrailPointEntity` (`trail_points` table)

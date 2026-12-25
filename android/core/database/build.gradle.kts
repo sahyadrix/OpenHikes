@@ -25,6 +25,8 @@ android {
 
 dependencies {
     implementation(project(":core:model"))
+    // RoomGpxImportStore implements the GpxImportStore port and takes GpxHikeDraft.
+    api(project(":core:gpx"))
     implementation(libs.kotlin.stdlib)
     implementation(libs.kotlinx.coroutines.core)
 

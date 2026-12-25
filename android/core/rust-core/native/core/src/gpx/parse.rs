@@ -8,6 +8,7 @@
 //! the five predefined ones and numeric character references, no DOCTYPE
 //! entity declarations, no allocation proportional to anything but the input.
 
+use super::OsmElement;
 use super::time::{parse_iso8601, plausible};
 use crate::error::GpxError;
 use quick_xml::XmlVersion;
@@ -28,6 +29,8 @@ pub(super) struct ParsedPoint {
     pub name: Option<String>,
     pub symbol: Option<String>,
     pub note: Option<String>,
+    /// The OpenStreetMap element a waypoint's `<link href>` names (waypoints only).
+    pub osm: Option<OsmElement>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -105,6 +108,7 @@ enum El {
     Ele,
     Time,
     Sym,
+    Link,
     Other,
     Foreign,
 }
@@ -128,6 +132,7 @@ impl El {
             "ele" => Self::Ele,
             "time" => Self::Time,
             "sym" => Self::Sym,
+            "link" => Self::Link,
             _ => Self::Other,
         }
     }
@@ -291,6 +296,15 @@ impl Parser {
             El::Wpt => {
                 self.pending = Some(Pending { kind: Kind::Waypoint, element: el, value: point_from(e)? });
             }
+            // A waypoint's own `<link>`; the element is already on `path`, so its parent is one back.
+            El::Link => {
+                let parent = self.parent();
+                if let Some(pending) = self.pending.as_mut().filter(|p| p.kind == Kind::Waypoint && Some(p.element) == parent) {
+                    if let Some(osm) = href_of(e)?.as_deref().and_then(OsmElement::from_href) {
+                        pending.value.osm = Some(osm);
+                    }
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -444,6 +458,18 @@ fn read_file_word(words: &mut FileWords, value: &str, element: El, now: f64, off
         El::Time => words.time = if value.is_empty() { None } else { plausible(parse_iso8601(value, offset), now) },
         _ => {}
     }
+}
+
+/// The unprefixed `href` attribute of `e`, as Swift reads `attributeDict["href"]`.
+fn href_of(e: &BytesStart<'_>) -> Result<Option<String>, GpxError> {
+    for attribute in e.attributes() {
+        let attribute = attribute.map_err(|_| GpxError::Unreadable)?;
+        if attribute.key.as_ref() == "href" {
+            let value = attribute.normalized_value(XmlVersion::Implicit1_0).map_err(|_| GpxError::Unreadable)?;
+            return Ok(Some(value.into_owned()));
+        }
+    }
+    Ok(None)
 }
 
 fn point_from(e: &BytesStart<'_>) -> Result<ParsedPoint, GpxError> {

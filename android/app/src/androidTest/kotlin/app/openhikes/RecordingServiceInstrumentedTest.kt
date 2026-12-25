@@ -67,6 +67,9 @@ class RecordingServiceInstrumentedTest {
             LocationTrackingService.sendCommand(app, LocationTrackingService.ACTION_STOP)
             waitFor("leftover session stopped") { state.status == RecordingStatus.IDLE }
         }
+        // IDLE is published before the service has unregistered its location listener. A listener
+        // still registered here would make this test's "listener is registered" wait pass early.
+        waitFor("previous GPS listener released") { !gpsListenerRegistered() }
         baselineSessions = queryIds("SELECT id FROM recording_sessions").toSet()
 
         locationManager = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -88,6 +91,8 @@ class RecordingServiceInstrumentedTest {
             LocationTrackingService.sendCommand(app, LocationTrackingService.ACTION_STOP)
             runCatching { waitFor("session stopped") { state.status == RecordingStatus.IDLE } }
         }
+        // Do not remove the test provider while the service still listens to it.
+        runCatching { waitFor("GPS listener released") { !gpsListenerRegistered() } }
         if (mockInstalled) {
             runCatching { locationManager.setTestProviderEnabled(LocationManager.GPS_PROVIDER, false) }
             runCatching { locationManager.removeTestProvider(LocationManager.GPS_PROVIDER) }
@@ -148,6 +153,7 @@ class RecordingServiceInstrumentedTest {
 
         LocationTrackingService.sendCommand(app, LocationTrackingService.ACTION_RESUME)
         waitFor("recording again") { state.status == RecordingStatus.RECORDING }
+        awaitGpsListener()
         assertThat(state.sessionId).isEqualTo(sessionId)
         // The device has "moved" while paused: the first fix after the resume is a new run.
         (10..12).forEach { inject(it) }
@@ -216,6 +222,7 @@ class RecordingServiceInstrumentedTest {
         // The user's path: tap Record (permissions are granted), then use the HUD.
         composeTestRule.onNodeWithText("Record").performClick()
         waitFor("recording started from the UI") { state.status == RecordingStatus.RECORDING }
+        awaitGpsListener()
         val sessionId = state.sessionId
 
         (0..2).forEach { inject(it) }
@@ -288,6 +295,24 @@ class RecordingServiceInstrumentedTest {
     private fun start() {
         LocationTrackingService.sendCommand(app, LocationTrackingService.ACTION_START)
         waitFor("recording started") { state.status == RecordingStatus.RECORDING }
+        awaitGpsListener()
+    }
+
+    /**
+     * Waits until the service has registered its GPS location listener with the system.
+     *
+     * `RECORDING` is published when the controller starts the session, but the service registers
+     * its listener asynchronously afterwards. A test provider's fix is not replayed to listeners
+     * registered later, so a fix injected in between is silently lost (`dumpsys location` shows
+     * "received location" a few milliseconds before "+registration" and no "delivered"). Waiting
+     * for the real registration makes the injection deterministic without a fixed delay.
+     */
+    private fun awaitGpsListener() = waitFor("service's GPS listener registered") { gpsListenerRegistered() }
+
+    /** True while this app holds a location request on the GPS provider, per `dumpsys location`. */
+    private fun gpsListenerRegistered(): Boolean {
+        val registration = Regex("""(?m)^\s+\d+/${Regex.escape(app.packageName)}/\w+ Request\[""")
+        return registration.containsMatchIn(shell("dumpsys location"))
     }
 
     /**

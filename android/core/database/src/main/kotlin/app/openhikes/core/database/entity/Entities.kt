@@ -18,7 +18,14 @@ data class HikeEntity(
     @ColumnInfo(name = "raw_route_file_path") val rawRouteFilePath: String? = null,
     @ColumnInfo(name = "original_route_file_path") val originalRouteFilePath: String? = null,
     @ColumnInfo(name = "is_recording") val isRecording: Boolean = false,
-    @ColumnInfo(name = "line_revision") val lineRevision: Int = 1
+    @ColumnInfo(name = "line_revision") val lineRevision: Int = 1,
+    // Added in schema v3 for GPX import (Swift `Hike.trackDescription`, `author`, `keywords`).
+    // Null for hikes recorded here and for files that do not say.
+    val description: String? = null,
+    val author: String? = null,
+    val keywords: String? = null,
+    /** Length of the route in metres, where it was measured at import. Null for earlier hikes. */
+    @ColumnInfo(name = "distance_meters") val distanceMeters: Double? = null
 )
 
 @Entity(
@@ -61,7 +68,13 @@ data class TrailPointEntity(
     val name: String,
     val kind: String = "custom",
     @ColumnInfo(name = "wikidata_id") val wikidataId: String? = null,
-    @ColumnInfo(name = "sequence_index") val sequenceIndex: Int = 0
+    @ColumnInfo(name = "sequence_index") val sequenceIndex: Int = 0,
+    /** Free-text note of the place (Swift `TrailPoint.note`). Added in schema v3. */
+    val note: String? = null,
+    /** `node`, `way` or `relation` of the OpenStreetMap element the place was imported from (Swift `osmElementType`). Schema v4. */
+    @ColumnInfo(name = "osm_element_type") val osmElementType: String? = null,
+    /** The element's number (Swift `osmElementID`); `null` exactly when [osmElementType] is. Schema v4. */
+    @ColumnInfo(name = "osm_element_id") val osmElementId: Long? = null
 )
 
 @Entity(
@@ -85,7 +98,40 @@ data class HikePhotoEntity(
     @ColumnInfo(name = "captured_at") val capturedAt: Long,
     val latitude: Double,
     val longitude: Double,
-    val license: String? = null
+    val license: String? = null,
+    /**
+     * A photograph known only as a place and a time (a GPX photo waypoint): no pixels exist, so
+     * [filePath] and [thumbnailPath] are empty. Swift `HikePhoto.isPlaceOnly`. Added in schema v3.
+     */
+    @ColumnInfo(name = "is_place_only", defaultValue = "0") val isPlaceOnly: Boolean = false
+)
+
+/**
+ * One point of an imported route, in file order ([sequence]). Nothing is invented: [elevation] and
+ * [timestampSeconds] are null when the file had none. [isPauseBoundary] marks the first point of a
+ * `<trkseg>` that follows another, so the leg arriving there counts for no distance. Added in schema v3.
+ */
+@Entity(
+    tableName = "hike_route_points",
+    foreignKeys = [
+        ForeignKey(
+            entity = HikeEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["hike_id"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["hike_id", "sequence"], unique = true)]
+)
+data class HikeRoutePointEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @ColumnInfo(name = "hike_id") val hikeId: String,
+    val sequence: Int,
+    val latitude: Double,
+    val longitude: Double,
+    val elevation: Double? = null,
+    @ColumnInfo(name = "timestamp_seconds") val timestampSeconds: Double? = null,
+    @ColumnInfo(name = "is_pause_boundary") val isPauseBoundary: Boolean = false
 )
 
 /**

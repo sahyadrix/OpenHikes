@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- A document provider that behaves like a real one: content:// URIs, no file paths, pipe
+             streams that cannot seek, optional size, revoked access. Test APK only. -->
+        <provider
+            android:name="app.openhikes.TestGpxProvider"
+            android:authorities="app.openhikes.test.gpx"
+            android:exported="true" />
+    </application>
+
+</manifest>

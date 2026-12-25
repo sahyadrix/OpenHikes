@@ -38,10 +38,14 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // The same GPX fixtures the Rust tests use, so the app is tested on real files.
+    sourceSets.getByName("androidTest").assets.srcDir("../core/rust-core/native/fixtures")
 }
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:gpx"))
     implementation(project(":core:rust-core"))
     implementation(project(":core:database"))
     implementation(project(":core:location"))
@@ -74,8 +78,10 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.truth)
     androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.espresso.intents)
     androidTestImplementation(libs.truth)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }

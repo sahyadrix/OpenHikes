@@ -20,10 +20,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.IntentCompat
 import app.openhikes.core.database.entity.HikeEntity
 import app.openhikes.core.designsystem.OpenHikesTheme
 import app.openhikes.core.designsystem.ThemeMode
 import app.openhikes.core.designsystem.liquidGlass
+import app.openhikes.core.gpx.GpxImportState
+import app.openhikes.core.gpx.isRunning
 import app.openhikes.core.location.LocationAccess
 import app.openhikes.core.location.LocationTrackingService
 import app.openhikes.core.location.RecordingPermissions
@@ -40,6 +43,9 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
+    /** True once the intent that started this Activity has been acted on; saved, so recreation does not repeat it. */
+    private var launchIntentHandled = false
+
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class, ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +53,16 @@ class MainActivity : ComponentActivity() {
         val app = application as OpenHikesApplication
         val geoRepository = app.geoRepository
         val recordingController = app.recordingController
+        val gpxImportController = app.gpxImportController
+
+        launchIntentHandled = savedInstanceState?.getBoolean(STATE_LAUNCH_INTENT_HANDLED) == true
+        if (!launchIntentHandled) {
+            launchIntentHandled = true
+            // Reopening the task from Recents replays the original intent; that is not a new request.
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+                handleIncomingGpx(intent)
+            }
+        }
 
         setContent {
             val context = LocalContext.current
@@ -61,6 +77,23 @@ class MainActivity : ComponentActivity() {
 
             var hikes by remember { mutableStateOf<List<HikeEntity>>(emptyList()) }
             val db = app.database
+            val importState by gpxImportController.state.collectAsState()
+
+            // The Storage Access Framework picker: no storage permission, a content:// URI back.
+            val gpxPicker = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri == null) {
+                    gpxImportController.selectionCancelled()
+                } else if (!gpxImportController.start(ContentResolverGpxSource(context.contentResolver, uri))) {
+                    Toast.makeText(context, IMPORT_BUSY, Toast.LENGTH_SHORT).show()
+                }
+            }
+            val onImportGpx: () -> Unit = {
+                if (gpxImportController.beginSelection()) {
+                    gpxPicker.launch(GPX_MIME_TYPES)
+                }
+            }
 
             // The command waiting for permissions, kept across the permission dialogs and recreation.
             var pendingCommand by rememberSaveable { mutableStateOf<String?>(null) }
@@ -223,7 +256,11 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 LibraryScreen(
                                     hikes = hikes,
-                                    onSelectHike = {}
+                                    onSelectHike = {},
+                                    importState = importState,
+                                    onImportGpx = onImportGpx,
+                                    onCancelImport = { gpxImportController.cancel() },
+                                    onDismissImport = { gpxImportController.acknowledge() }
                                 )
                             }
                         }
@@ -231,13 +268,30 @@ class MainActivity : ComponentActivity() {
                         // Phone Portrait Bottom Sheet Layout (MapSheet)
                         val bottomSheetScaffoldState = rememberBottomSheetScaffoldState()
 
+                        // The result card is a row of the library list, which a peeking sheet hides.
+                        // Open the sheet when an import starts or ends so its progress and outcome are seen.
+                        val importFeedbackKey = when {
+                            importState.isRunning -> "running"
+                            importState is GpxImportState.Completed -> "completed"
+                            importState is GpxImportState.Failed -> "failed"
+                            importState == GpxImportState.Cancelled -> "cancelled"
+                            else -> null
+                        }
+                        LaunchedEffect(importFeedbackKey) {
+                            if (importFeedbackKey != null) bottomSheetScaffoldState.bottomSheetState.expand()
+                        }
+
                         BottomSheetScaffold(
                             scaffoldState = bottomSheetScaffoldState,
                             sheetContent = {
                                 Box(modifier = Modifier.fillMaxHeight(0.6f)) {
                                     LibraryScreen(
                                         hikes = hikes,
-                                        onSelectHike = {}
+                                        onSelectHike = {},
+                                        importState = importState,
+                                        onImportGpx = onImportGpx,
+                                        onCancelImport = { gpxImportController.cancel() },
+                                        onDismissImport = { gpxImportController.acknowledge() }
                                     )
                                 }
                             },
@@ -256,6 +310,41 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_LAUNCH_INTENT_HANDLED, launchIntentHandled)
+    }
+
+    /** singleTop: a GPX shared or opened while the app is open arrives here, as a new intent, exactly once. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // The new intent is handled here and now; getIntent() stays the launch intent, which
+        // launchIntentHandled already guards against being replayed after recreation.
+        handleIncomingGpx(intent)
+    }
+
+    /**
+     * Imports the document of an incoming ACTION_SEND (the URI is `EXTRA_STREAM`) or ACTION_VIEW (the
+     * URI is the intent data, as a file manager opens a GPX). The MIME type only routed the intent
+     * here; the Rust parser decides whether the content is GPX. Only `content://` is accepted, and
+     * no storage permission is requested: the sender grants read access to that one URI.
+     */
+    private fun handleIncomingGpx(incoming: Intent?) {
+        val uri = when (incoming?.action) {
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java)
+            Intent.ACTION_VIEW -> incoming?.data
+            else -> return
+        }
+        if (uri == null || uri.scheme != "content") {
+            Toast.makeText(this, "This share doesn’t include a GPX file OpenHikes can read.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val controller = (application as OpenHikesApplication).gpxImportController
+        if (!controller.start(ContentResolverGpxSource(contentResolver, uri))) {
+            Toast.makeText(this, IMPORT_BUSY, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -278,6 +367,17 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val STATE_LAUNCH_INTENT_HANDLED = "launch_intent_handled"
+        private const val IMPORT_BUSY = "An import is already in progress."
+
+        /** What providers call a GPX file: the picker shows all of these and the content is checked by Rust. */
+        private val GPX_MIME_TYPES = arrayOf(
+            "application/gpx+xml",
+            "application/xml",
+            "text/xml",
+            "application/octet-stream"
+        )
+
         /** Reference landmark start coordinate (Koenigssee trailhead). */
         val REFERENCE_START = GeoCoordinate(47.5858, 12.9892)
 

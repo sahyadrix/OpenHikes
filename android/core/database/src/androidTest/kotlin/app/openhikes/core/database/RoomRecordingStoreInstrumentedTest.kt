@@ -37,7 +37,7 @@ class RoomRecordingStoreInstrumentedTest {
 
     private fun open(): OpenHikesDatabase =
         Room.databaseBuilder(context, OpenHikesDatabase::class.java, fileName)
-            .addMigrations(OpenHikesDatabase.MIGRATION_1_2)
+            .addMigrations(*OpenHikesDatabase.ALL_MIGRATIONS)
             .build()
             .also { database = it }
 
@@ -169,7 +169,7 @@ class RoomRecordingStoreInstrumentedTest {
         }
 
         val db = Room.databaseBuilder(context, OpenHikesDatabase::class.java, "migration-test.db")
-            .addMigrations(OpenHikesDatabase.MIGRATION_1_2)
+            .addMigrations(*OpenHikesDatabase.ALL_MIGRATIONS)
             .build()
         database = db
 

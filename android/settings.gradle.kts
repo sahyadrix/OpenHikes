@@ -25,6 +25,7 @@ rootProject.name = "OpenHikes"
 
 include(":app")
 include(":core:model")
+include(":core:gpx")
 include(":core:rust-core")
 include(":core:database")
 include(":core:location")

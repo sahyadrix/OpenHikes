@@ -174,6 +174,8 @@ androidComponents {
 
 dependencies {
     implementation(project(":core:model"))
+    // RustGpxParser implements GpxParser and returns ImportedGpx, so both are part of this module's API.
+    api(project(":core:gpx"))
     implementation(libs.kotlin.stdlib)
     implementation(libs.kotlinx.coroutines.core)
 

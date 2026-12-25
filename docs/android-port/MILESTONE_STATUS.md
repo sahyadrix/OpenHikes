@@ -138,7 +138,7 @@ Document: [`STEP_14C_RECORDING_VERIFICATION.md`](STEP_14C_RECORDING_VERIFICATION
 ## 10. Known technical limitations
 
 - **Maps:** the map uses a remote demo style and needs a network. **Offline topographic maps are not implemented and not part of Steps 14A to 14C.**
-- **Rust surface used by the app:** only distance calculation (`calculateDistance`, `calculateLegDistance`). GPX import/export, elevation, trail matching, routing, `RouteProfile` and `WatchTracker` are in the Rust core and tested there, but are not called by the app.
+- **Rust surface used by the app:** distance calculation (`calculateDistance`, `calculateLegDistance`) and, since Step 15A, GPX parsing and track statistics (`parseGpx`, `routeStatistics`). GPX export, elevation, trail matching, routing, `RouteProfile` and `WatchTracker` are in the Rust core and tested there, but are not called by the app.
 - **Fallback:** `RustGeoEngine` falls back to Kotlin if the native library fails to load; tests assert `isNativeAvailable` to prove the native path.
 - **Recording:** foreground service is `START_NOT_STICKY`; a service killed by the system leaves a PAUSED session. Background location permission is deliberately not requested.
 - **Local Windows builds** are cached and exclude the Rust Gradle task; only Linux CI is a clean from-source build. Running `:core:rust-core:buildRustDebug` locally on Windows wipes its outputs.
@@ -170,6 +170,6 @@ All relative links in `docs/android-port/*.md` resolve. All commit SHAs and run 
 
 ## 12. Readiness for Step 15
 
-Step 15 has **not** been started. The documented Steps 13 to 14C are internally consistent and recorded against real commits and CI runs.
+Step 15A (GPX import, including the remediation pass: `ACTION_VIEW`, the 200-place cap, OSM provenance, Room v4 and the recording-test isolation fix) is implemented in the working tree and **uncommitted**: **PARTIALLY COMPLETE**, emulator-verified only. See [`STEP_15A_GPX_IMPORT_VERIFICATION.md`](STEP_15A_GPX_IMPORT_VERIFICATION.md). Step 15B has **not** been started. The documented Steps 13 to 14C are internally consistent and recorded against real commits and CI runs.
 Nothing marked BLOCKED prevents starting Step 15 work that does not depend on the deferred items. Step 15 must not rely on: Swift parity, ARM64 or physical-device behavior,
 real-GPS behavior, offline maps, or process-death recovery, because all are unverified. Release readiness is a separate gate; the tasks in section 9 stay open.
